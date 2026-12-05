@@ -244,6 +244,11 @@ impl Lru {
 /// `push` as many lines as you like, then `finish` exactly once, at end of
 /// input. `finish` is idempotent -- a second call returns nothing -- but lines
 /// pushed after it would not appear in the [`Summary`] already emitted.
+///
+/// A live viewer calls [`flush`](FoldingCollapser::flush) when the source goes
+/// quiet. It closes the block that is open and returns its events without
+/// emitting a [`Summary`] or ending the run, so a line the detector is holding
+/// is shown while the stream is still alive.
 #[derive(Debug)]
 pub struct FoldingCollapser {
     policy: CollapsePolicy,
@@ -415,6 +420,25 @@ impl FoldingCollapser {
         events.push(Event::BlockEnd(fp));
         events
     }
+
+    /// Force the block that is open, if any, to be emitted now.
+    ///
+    /// [`finish`](crate::Collapser::finish) is for the end of input. A live
+    /// viewer cannot wait for it: a line that opens a block -- and `"error: "`
+    /// is a block-start marker -- would otherwise stay invisible until the next
+    /// line arrived, which on a quiet tail may be never. This closes the block
+    /// and returns its events **without** ending the run or emitting a
+    /// [`Summary`], so the collapser stays usable and its counts stay exact.
+    ///
+    /// A block containing an error is never folded here, exactly as it is
+    /// never folded at end of input: the error flag is checked before the
+    /// block is emitted.
+    pub fn flush(&mut self) -> Vec<Event> {
+        match self.detector.as_mut().and_then(BlockDetector::force_close) {
+            Some(fp) => self.flush_block(fp),
+            None => Vec::new(),
+        }
+    }
 }
 
 impl crate::Collapser for FoldingCollapser {
@@ -448,10 +472,7 @@ impl crate::Collapser for FoldingCollapser {
         }
         self.finished = true;
 
-        let mut events = Vec::new();
-        if let Some(fp) = self.detector.as_mut().and_then(BlockDetector::force_close) {
-            events.extend(self.flush_block(fp));
-        }
+        let mut events = self.flush();
         events.push(Event::Summary(self.summary.clone()));
         events
     }
@@ -504,6 +525,36 @@ mod tests {
             [Event::Folded { count, .. }] => assert_eq!(*count, 3),
             other => panic!("expected one Folded, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn flush_shows_a_held_block_without_ending_the_run() {
+        let mut c = FoldingCollapser::with_policy_and_detector(
+            CollapsePolicy::default(),
+            crate::BlockDetector::new(),
+        );
+        // `error: ` is a block-start marker, so the line is buffered pending a
+        // block that may never close on a quiet live tail.
+        let events = c.push(classified(1, Level::Error, "error: it broke"));
+        assert!(events.is_empty(), "the error is held by an open block");
+
+        let events = c.flush();
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, Event::Emit(c) if c.line.no == 1)),
+            "flush must emit the held error in full: {events:?}"
+        );
+
+        // The run is not over: more lines still push, and finish still emits
+        // exactly one summary.
+        let events = c.push(classified(2, Level::Error, "error: again"));
+        assert!(events.is_empty());
+        let events = c.finish();
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Summary(_))),
+            "finish must still close the run with a summary"
+        );
     }
 
     /// Identical masked text with different opids never merges: two retry

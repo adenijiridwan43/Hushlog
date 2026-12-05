@@ -32,6 +32,8 @@ portable-pty.workspace = true
 regex.workspace = true
 flate2.workspace = true
 bzip2.workspace = true
+glob.workspace = true
+signal-hook.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

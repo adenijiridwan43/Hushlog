@@ -57,7 +57,11 @@ impl From<Origin> for Stream {
 #[allow(clippy::struct_excessive_bools)]
 pub(crate) struct Pipeline {
     classifier: RuleClassifier,
-    ingests: [Ingest; 2],
+    /// One framer per input. Pipe and wrap mode use two: stdout and stderr.
+    /// Watch mode allocates one per source, so a partial line in one file can
+    /// never be completed by a newline from another. Growth is bounded by the
+    /// number of sources, and each source's line numbers stay its own.
+    ingests: Vec<Ingest>,
     collapser: FoldingCollapser,
     /// The opt-in token gate, between collapse and render.
     budget: Budget,
@@ -135,17 +139,21 @@ impl Pipeline {
         // Format detection: collect each pack's `detect` patterns. When no pack
         // declares any, detection is skipped and the run uses all packs as
         // before.
-        let candidates: Vec<(String, Vec<String>)> = packs
-            .iter()
-            .filter_map(|p| {
-                p.detect.as_ref().map(|d| {
-                    (
-                        p.name.clone().unwrap_or_else(|| p.location().to_string()),
-                        d.patterns.iter().map(|pat| pat.0.clone()).collect(),
-                    )
+        let candidates: Vec<(String, Vec<String>)> = if config.detect_format {
+            packs
+                .iter()
+                .filter_map(|p| {
+                    p.detect.as_ref().map(|d| {
+                        (
+                            p.name.clone().unwrap_or_else(|| p.location().to_string()),
+                            d.patterns.iter().map(|pat| pat.0.clone()).collect(),
+                        )
+                    })
                 })
-            })
-            .collect();
+                .collect()
+        } else {
+            Vec::new()
+        };
         let format_detector = if candidates.is_empty() {
             None
         } else {
@@ -182,7 +190,7 @@ impl Pipeline {
             .map_err(|e| anyhow::anyhow!("invalid --query expression: {e}"))?;
         Ok(Self {
             classifier,
-            ingests: [Ingest::new(Stream::Stdout), Ingest::new(Stream::Stderr)],
+            ingests: vec![Ingest::new(Stream::Stdout), Ingest::new(Stream::Stderr)],
             collapser,
             budget: Budget::new(config.max_tokens),
             renderer,
@@ -221,8 +229,57 @@ impl Pipeline {
     /// run summary still accounts for every line.
     pub(crate) fn push(&mut self, bytes: &[u8], stream: Stream) -> io::Result<()> {
         let idx = Self::index_of(stream);
+        self.ensure_ingest(idx, stream);
         let lines = self.ingests[idx].push(bytes);
         self.handle(lines)
+    }
+
+    /// Feed one chunk from watch source `source`, which has its own framer.
+    ///
+    /// Line numbers restart at 1 per source, exactly as they do per stream in
+    /// wrap mode. The source's bytes reach the same stages as everything else,
+    /// so folding, folding policy, `--query` and the budget behave identically.
+    ///
+    /// # Errors
+    ///
+    /// As [`Pipeline::push`].
+    pub(crate) fn push_source(&mut self, source: usize, bytes: &[u8]) -> io::Result<()> {
+        self.ensure_ingest(source, Stream::Stdout);
+        let lines = self.ingests[source].push(bytes);
+        self.handle(lines)
+    }
+
+    /// Push everything already rendered towards the terminal, and emit any
+    /// block the collapser is holding open.
+    ///
+    /// Watch mode calls this after every batch: a live follow that only
+    /// flushed at the end of the run would show nothing until the buffer
+    /// filled, and a line that opened a block (`"error: "` is a start marker)
+    /// would stay invisible until the next line arrived. Batch modes keep
+    /// flushing once, in [`Pipeline::finish`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the renderer's first failure. A closed stdout is recorded, not
+    /// raised, exactly as in [`Pipeline::push`].
+    pub(crate) fn flush(&mut self) -> io::Result<()> {
+        let events = self.collapser.flush();
+        self.render_all(events)?;
+        match self.out.flush() {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {
+                self.stdout_closed = true;
+                Ok(())
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Grow the framer table until `idx` exists.
+    fn ensure_ingest(&mut self, idx: usize, stream: Stream) {
+        while self.ingests.len() <= idx {
+            self.ingests.push(Ingest::new(stream));
+        }
     }
 
     /// Flush each stream's partial line, then close the collapser and render

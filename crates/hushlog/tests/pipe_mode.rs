@@ -651,6 +651,11 @@ fn help_documents_the_lossless_guarantees() {
         "--max-tracked",
         "--no-summary",
         "--pty",
+        "--watch",
+        "--tee-dir",
+        "--from-start",
+        "--journald",
+        "--poll-interval",
     ] {
         assert!(
             help.contains(flag),

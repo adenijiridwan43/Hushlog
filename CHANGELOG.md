@@ -17,6 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Documented in [`docs/JSON-CONTRACT.md`](docs/JSON-CONTRACT.md).
 - Built-in rule packs for pytest, Jest/Vitest, `go test` and GitHub Actions,
   each proved against a real captured log under `tests/fixtures/`.
+- Watch mode: `--watch <FILE|GLOB>` follows live files (repeatable, rotation-
+  and truncation-safe), `--journald` follows the systemd journal on Linux, and
+  `--tee-dir <DIR>` keeps one byte-exact log per source. Runs until Ctrl-C and
+  exits `130` on SIGINT, `143` on SIGTERM. `--from-start` replays existing
+  files; `--poll-interval` sets the polling cadence.
+- `FoldingCollapser::flush`, so a live view can emit a block the detector is
+  holding open (an `error:` line is a block-start marker) without ending the
+  run or emitting a summary. Batch modes are unchanged and still flush once at
+  end of input.
 
 ### Changed
 

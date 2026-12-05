@@ -105,6 +105,50 @@ By default, errors are **never** folded. If you really want them collapsed, you 
 
 ---
 
+## Watching live logs
+
+`--watch` follows files as they grow instead of reading once. It is the same
+pipeline, so folding, classification and the summary behave exactly as they do
+in a pipe:
+
+```sh
+# Tail an application log, with repeats folded
+hushlog --watch app.log
+
+# Follow several files, or a glob, merged into one stream
+hushlog --watch app.log --watch 'logs/*.log'
+
+# Replay a file from the beginning instead of only new lines
+hushlog --watch old.log --from-start
+
+# Follow the systemd journal (Linux), optionally one unit
+hushlog --journald
+hushlog --journald --journald-unit nginx.service
+
+# Keep one complete, byte-exact log per watched source
+hushlog --watch app.log --watch worker.log --tee-dir traces/
+```
+
+By default a watched file starts at its current end: you see what happens next,
+not the history. `--from-start` reads the file from the beginning first. Files
+are checked every `--poll-interval` milliseconds (default 250), and a rotation
+or truncation is detected, so a log that is moved aside and recreated keeps
+being followed without losing or repeating lines.
+
+Follow runs until **Ctrl-C** and then prints the usual end-of-run summary. Exit
+status is `130` for SIGINT and `143` for SIGTERM, so a wrapper script can tell
+an interrupted watch from a crash. `--max-tokens` is rejected here: an endless
+run has no end to budget against. `--raw` is also rejected; use a plain tail if
+you want no filtering at all.
+
+`--tee-dir <DIR>` writes one verbatim file per source, named after the source,
+and lists every path when the run stops. It is the exact recovery path for a
+merged watch, where a single `--tee` file could not hold two interleaved inputs
+in order. The format is not auto-detected once more than one source is merged,
+so the first file's format cannot reorder the rules that classify the rest.
+
+---
+
 ## What it understands
 
 Sixteen rule packs ship inside the binary, so they cannot go missing between release and run:
@@ -155,6 +199,12 @@ The `--tee` file is written before redaction and is never anonymised. If you nee
 | `--max-tokens <N>` | off | Aim for at most N output tokens. Never hides errors; conflicts with `--raw`. |
 | `--no-summary` | off | Suppress the end-of-run summary. |
 | `--pty` | off | Run the child on a pseudo-terminal. |
+| `--watch <FILE\|GLOB>` | off | Follow a file or glob live; repeatable. |
+| `--journald` | off | Follow the systemd journal (Linux only). |
+| `--journald-unit <UNIT>` | all | Restrict `--journald` to a unit; repeatable. |
+| `--from-start` | off | In watch mode, read existing files from the beginning. |
+| `--poll-interval <MS>` | `250` | How often watched files are checked. |
+| `--tee-dir <DIR>` | off | One byte-exact log per watched source. |
 | `--anonymize` | off | Redact sensitive values in the rendered output; the tee file stays untouched. |
 
 ### Limiting output for an agent

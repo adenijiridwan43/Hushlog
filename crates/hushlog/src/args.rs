@@ -23,7 +23,7 @@ use hushlog_render::Format;
 
 use anyhow::{Context as _, Result, bail};
 
-/// Which of the three run shapes the arguments asked for.
+/// Which of the four run shapes the arguments asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
     /// Read stdin, filter, write stdout.
@@ -32,6 +32,25 @@ pub(crate) enum Mode {
     Wrap,
     /// As [`Mode::Wrap`], but the child runs on a pseudo-terminal.
     Pty,
+    /// Follow log files or the journal until interrupted.
+    Watch,
+}
+
+/// Everything `--watch` and `--journald` need, resolved from the flags.
+#[derive(Debug, Clone)]
+pub(crate) struct WatchConfig {
+    /// Files or glob patterns to follow, in command-line order.
+    pub(crate) paths: Vec<String>,
+    /// Follow the systemd journal (Linux only).
+    pub(crate) journald: bool,
+    /// Restrict journald to these units; empty means the whole journal.
+    pub(crate) journald_units: Vec<String>,
+    /// Start at the beginning of existing files rather than at the end.
+    pub(crate) from_start: bool,
+    /// How long to wait between polls.
+    pub(crate) poll: std::time::Duration,
+    /// One verbatim log per source, for runs with more than one source.
+    pub(crate) tee_dir: Option<PathBuf>,
 }
 
 /// Everything a run needs, after parsing and after every "this combination does
@@ -62,6 +81,12 @@ pub(crate) struct Config {
     pub(crate) query: Option<String>,
     /// The child command and its arguments, for wrap and PTY mode.
     pub(crate) command: Vec<String>,
+    /// The `--watch` / `--journald` run, if one was asked for.
+    pub(crate) watch: Option<WatchConfig>,
+    /// Whether format auto-detection may lock onto one pack. Off when several
+    /// sources are merged: the first source's format must not reorder the rules
+    /// that classify the rest.
+    pub(crate) detect_format: bool,
 }
 
 /// `hushlog` -- smart noise filter for terminal and CI logs.
@@ -80,6 +105,12 @@ UTF-8.
 
   cmd | hushlog [flags]           pipe mode
   hushlog [flags] -- cmd [args]   wrap mode, child's exit code propagated
+  hushlog --watch FILE [flags]    follow files live, until Ctrl-C
+
+Watch mode follows one or more files (or a glob) with a rotation-safe tail,
+merges them into one pipeline with a framer per source, and stops on Ctrl-C
+with a final summary. --tee-dir keeps one byte-exact log per source;
+--journald follows the systemd journal on Linux.
 ",
     after_long_help = "\
 Recovery paths, in the words of AGENTS.md section 1:
@@ -99,6 +130,10 @@ correct -- and writes the combined filtered output to stdout. The JSON format
 keeps the origin stream on every record. A child's stderr is merged rather than
 mirrored, so `hushlog -- cargo build > build.log` captures the build. Under
 --raw, which is a pass-through, each stream stays where the child put it.
+
+In watch mode, --tee-dir DIR writes one byte-exact log per source and names
+every path at shutdown; that is the recovery path when a single --tee file
+could not hold several interleaved inputs.
 "
 )]
 pub(crate) struct Cli {
@@ -110,6 +145,9 @@ pub(crate) struct Cli {
 
     #[command(flatten)]
     pub(crate) terminal: Terminal,
+
+    #[command(flatten)]
+    pub(crate) watching: Watching,
 
     /// Output format
     #[arg(long, value_name = "FORMAT", default_value = "plain", value_parser = parse_format)]
@@ -147,7 +185,9 @@ pub(crate) struct Cli {
 #[derive(Debug, Clone, clap::Args)]
 #[allow(clippy::struct_excessive_bools)]
 pub(crate) struct Lossless {
-    /// Write the full verbatim input log to FILE, byte for byte (created or truncated)
+    /// Write the full verbatim input log to FILE, byte for byte (created or
+    /// truncated). A watch run with more than one source needs `--tee-dir`
+    /// instead: one file cannot hold two interleaved inputs.
     #[arg(long, value_name = "FILE")]
     pub(crate) tee: Option<PathBuf>,
 
@@ -190,6 +230,45 @@ pub(crate) struct Terminal {
     pub(crate) pty: bool,
 }
 
+/// `--watch` and `--journald`: follow live sources instead of reading once.
+///
+/// Flags rather than a `watch` subcommand, because `hushlog watch app.log`
+/// already means "run the `watch` command and filter it" in wrap mode. A
+/// subcommand would silently change that.
+#[derive(Debug, Clone, clap::Args)]
+pub(crate) struct Watching {
+    /// Follow a file or glob live, e.g. `--watch app.log --watch 'logs/*.log'`
+    /// (repeatable)
+    #[arg(
+        long = "watch",
+        value_name = "PATH",
+        action = ArgAction::Append,
+        conflicts_with = "command"
+    )]
+    pub(crate) watch: Vec<String>,
+
+    /// Follow the systemd journal (Linux only)
+    #[arg(long, conflicts_with = "command")]
+    pub(crate) journald: bool,
+
+    /// Restrict the journal to UNIT (repeatable, needs --journald)
+    #[arg(long = "journald-unit", value_name = "UNIT", requires = "journald")]
+    pub(crate) journald_unit: Vec<String>,
+
+    /// Start at the beginning of each file instead of following from the end
+    #[arg(long = "from-start")]
+    pub(crate) from_start: bool,
+
+    /// Milliseconds between polls of the sources
+    #[arg(long = "poll-interval", value_name = "MS", default_value_t = 250)]
+    pub(crate) poll_interval: u64,
+
+    /// One verbatim log per source, written into DIR (needed when watching
+    /// more than one source)
+    #[arg(long = "tee-dir", value_name = "DIR", conflicts_with = "tee")]
+    pub(crate) tee_dir: Option<PathBuf>,
+}
+
 impl Cli {
     /// Validate the combination and resolve it into a [`Config`].
     ///
@@ -199,16 +278,22 @@ impl Cli {
     /// nothing to run, a wrapped command whose executable is missing -- rather
     /// than picking a silent default.
     pub(crate) fn config(self) -> Result<Config> {
-        let mode = match (self.terminal.pty, self.command.is_empty()) {
-            (true, true) => bail!("--pty needs a command to run: hushlog --pty -- <cmd>"),
-            (true, false) => Mode::Pty,
-            (false, false) => Mode::Wrap,
-            (false, true) => Mode::Pipe,
+        let watching = !self.watching.watch.is_empty() || self.watching.journald;
+        let multi_source = self.multi_source();
+
+        let mode = match (watching, self.terminal.pty, self.command.is_empty()) {
+            (true, _, _) => Mode::Watch,
+            (false, true, true) => bail!("--pty needs a command to run: hushlog --pty -- <cmd>"),
+            (false, true, false) => Mode::Pty,
+            (false, false, false) => Mode::Wrap,
+            (false, false, true) => Mode::Pipe,
         };
 
         if self.command.first().is_some_and(String::is_empty) {
             bail!("the wrapped command's program name is empty");
         }
+
+        let watch = self.watch_config(watching, multi_source)?;
 
         // `--query` emits structured records, so it needs a machine-readable
         // format. Plain is the default format, so upgrade it to JSON; TTY and
@@ -240,7 +325,73 @@ impl Cli {
             anonymize: self.lossless.anonymize,
             query: self.query,
             command: self.command,
+            watch,
+            detect_format: !multi_source,
         })
+    }
+
+    /// Whether the watch run has more than one source, so one format must not
+    /// win the detection race. A glob counts as several: it may expand to more
+    /// than one file, and the answer cannot depend on what is on disk now.
+    fn multi_source(&self) -> bool {
+        let patterns = self.watching.watch.len() + usize::from(self.watching.journald);
+        patterns > 1
+            || self
+                .watching
+                .watch
+                .iter()
+                .any(|path| path.contains(['*', '?', '[']))
+    }
+
+    /// Validate and resolve the watch flags.
+    ///
+    /// # Errors
+    ///
+    /// Refuses the combinations that cannot mean anything: a budget on an
+    /// endless run, `--raw` with no tail, one `--tee` file for several sources,
+    /// `--journald` off Linux, and watch flags with no source to watch.
+    fn watch_config(&self, watching: bool, multi_source: bool) -> Result<Option<WatchConfig>> {
+        if !watching {
+            if self.watching.tee_dir.is_some() {
+                bail!("--tee-dir needs --watch or --journald");
+            }
+            if self.watching.from_start {
+                bail!("--from-start needs --watch or --journald");
+            }
+            if self.watching.poll_interval != 250 {
+                bail!("--poll-interval needs --watch or --journald");
+            }
+            return Ok(None);
+        }
+        if self.watching.journald && !cfg!(target_os = "linux") {
+            bail!(
+                "--journald is only available on Linux; elsewhere pipe \
+                 `journalctl -f` into hushlog"
+            );
+        }
+        if self.max_tokens.is_some() {
+            bail!("--max-tokens does not apply to an endless watch run");
+        }
+        if self.lossless.raw {
+            bail!("--raw has no tail; use `tail -F FILE` for an unfiltered follow");
+        }
+        if self.lossless.tee.is_some() && multi_source {
+            bail!(
+                "--tee writes one file, but this run has several sources; \
+                 use --tee-dir <DIR> instead"
+            );
+        }
+        if self.watching.poll_interval == 0 {
+            bail!("--poll-interval must be at least 1 ms");
+        }
+        Ok(Some(WatchConfig {
+            paths: self.watching.watch.clone(),
+            journald: self.watching.journald,
+            journald_units: self.watching.journald_unit.clone(),
+            from_start: self.watching.from_start,
+            poll: std::time::Duration::from_millis(self.watching.poll_interval),
+            tee_dir: self.watching.tee_dir.clone(),
+        }))
     }
 }
 

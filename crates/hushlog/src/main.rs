@@ -16,6 +16,7 @@
 //! | [`pipe`] | stdin to filtered stdout |
 //! | [`wrap`] | spawn, read both streams, propagate the exit code |
 //! | [`pty`] | the same, on a pseudo-terminal |
+//! | [`watch`] | follow files and the journal, with one framer per source |
 //! | [`explain`] | `--explain` annotations, on stderr so stdout stays clean |
 //! | [`sink`] | the stdout handle the renderer owns, and the one we flush |
 //!
@@ -41,6 +42,7 @@ mod pty;
 mod query;
 mod sink;
 mod tee;
+mod watch;
 mod wrap;
 
 use std::process::ExitCode;
@@ -88,6 +90,12 @@ fn run(cli: Cli) -> Result<i32> {
                 anyhow::bail!("--pty needs a command to run: hushlog --pty -- <cmd>");
             };
             pty::run(&config, program, &config.command[1..])
+        }
+        Mode::Watch => {
+            let Some(watch) = config.watch.as_ref() else {
+                anyhow::bail!("watch mode was selected without a source");
+            };
+            watch::run(&config, watch)
         }
     }
 }
