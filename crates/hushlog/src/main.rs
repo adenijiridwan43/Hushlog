@@ -17,6 +17,7 @@
 //! | [`wrap`] | spawn, read both streams, propagate the exit code |
 //! | [`pty`] | the same, on a pseudo-terminal |
 //! | [`watch`] | follow files and the journal, with one framer per source |
+//! | [`mcp`] | the Model Context Protocol server, over stdin/stdout |
 //! | [`explain`] | `--explain` annotations, on stderr so stdout stays clean |
 //! | [`sink`] | the stdout handle the renderer owns, and the one we flush |
 //!
@@ -36,6 +37,7 @@ mod args;
 mod budget;
 mod decompress;
 mod explain;
+mod mcp;
 mod pipe;
 mod pipeline;
 mod pty;
@@ -97,6 +99,7 @@ fn run(cli: Cli) -> Result<i32> {
             };
             watch::run(&config, watch)
         }
+        Mode::Serve => mcp::run(&config),
     }
 }
 

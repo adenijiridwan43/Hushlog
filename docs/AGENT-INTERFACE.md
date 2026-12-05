@@ -132,6 +132,31 @@ lines. `--tee` remains byte-exact, so a suppressed line is recoverable. Use
 `--tee` whenever an agent needs to be able to follow up on something it did not
 see.
 
+## As an MCP server
+
+An agent that speaks the Model Context Protocol can ask questions instead of
+scraping stdout. Start the server once:
+
+```sh
+hushlog serve --mcp --allow ./logs
+```
+
+It exposes four tools over the stdio transport:
+
+| Tool | Returns |
+|---|---|
+| `get_errors` | The error records for a file. |
+| `get_summary` | The exact end-of-run summary for a file. |
+| `search` | Records matching any query from the section above. |
+| `get_health` | Version, protocol revision, loaded pack and rule counts, and the allowed roots. |
+
+Every `path` must resolve inside an `--allow` root; the current directory is the
+default. A call outside them is refused, not filtered. `limit` caps a result and
+`truncated: true` says the result was cut. Add `--anonymize` to redact the
+records the tools return, which is what you want when the transcript is shared
+or runs in a sandbox. The tools run the same pipeline as the CLI, over local
+files only: no account, no key and no network request.
+
 ## What hushlog deliberately does not do
 
 - **It does not summarise.** There is no "here is what happened" mode. A summary

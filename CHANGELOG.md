@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   holding open (an `error:` line is a block-start marker) without ending the
   run or emitting a summary. Batch modes are unchanged and still flush once at
   end of input.
+- `hushlog serve --mcp`, a Model Context Protocol server over stdin/stdout with
+  four tools: `get_errors`, `get_summary`, `search` (the `--query` grammar in a
+  tool) and `get_health`. Results are the same v1 JSON records as
+  `--format json`; paths are confined to `--allow <DIR>` roots; `--anonymize`
+  redacts returned records. No account, no key and no network access.
 
 ### Changed
 

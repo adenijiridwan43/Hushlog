@@ -34,9 +34,9 @@ flate2.workspace = true
 bzip2.workspace = true
 glob.workspace = true
 signal-hook.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
 proptest = "1"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 assert_cmd = "2"

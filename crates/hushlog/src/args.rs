@@ -34,6 +34,16 @@ pub(crate) enum Mode {
     Pty,
     /// Follow log files or the journal until interrupted.
     Watch,
+    /// Serve the Model Context Protocol over stdin/stdout.
+    Serve,
+}
+
+/// What the MCP server may do, resolved from the flags.
+#[derive(Debug, Clone)]
+pub(crate) struct ServeConfig {
+    /// Directories whose files the server may read. Resolved to canonical paths
+    /// when the server starts; anything outside is refused, not filtered.
+    pub(crate) roots: Vec<PathBuf>,
 }
 
 /// Everything `--watch` and `--journald` need, resolved from the flags.
@@ -83,6 +93,8 @@ pub(crate) struct Config {
     pub(crate) command: Vec<String>,
     /// The `--watch` / `--journald` run, if one was asked for.
     pub(crate) watch: Option<WatchConfig>,
+    /// The `--mcp` server, if one was asked for.
+    pub(crate) serving: Option<ServeConfig>,
     /// Whether format auto-detection may lock onto one pack. Off when several
     /// sources are merged: the first source's format must not reorder the rules
     /// that classify the rest.
@@ -106,11 +118,16 @@ UTF-8.
   cmd | hushlog [flags]           pipe mode
   hushlog [flags] -- cmd [args]   wrap mode, child's exit code propagated
   hushlog --watch FILE [flags]    follow files live, until Ctrl-C
+  hushlog serve --mcp [flags]     Model Context Protocol server
 
 Watch mode follows one or more files (or a glob) with a rotation-safe tail,
 merges them into one pipeline with a framer per source, and stops on Ctrl-C
 with a final summary. --tee-dir keeps one byte-exact log per source;
 --journald follows the systemd journal on Linux.
+
+Serve mode speaks JSON-RPC 2.0 over stdin/stdout for an MCP client. Its tools
+return the same v1 JSON records as --format json, read only files inside an
+--allow root (the current directory by default), and make no network calls.
 ",
     after_long_help = "\
 Recovery paths, in the words of AGENTS.md section 1:
@@ -148,6 +165,9 @@ pub(crate) struct Cli {
 
     #[command(flatten)]
     pub(crate) watching: Watching,
+
+    #[command(flatten)]
+    pub(crate) serving: Serving,
 
     /// Output format
     #[arg(long, value_name = "FORMAT", default_value = "plain", value_parser = parse_format)]
@@ -269,6 +289,39 @@ pub(crate) struct Watching {
     pub(crate) tee_dir: Option<PathBuf>,
 }
 
+/// `--mcp`: serve the Model Context Protocol over stdin/stdout.
+///
+/// The transport is the process's own standard streams, so a client starts
+/// `hushlog serve --mcp` and speaks JSON-RPC to it. `serve` is accepted as the
+/// first positional token for readability, but the flag alone
+/// (`hushlog --mcp`) is the real switch; a wrapped command of any other name is
+/// refused rather than silently ignored.
+#[derive(Debug, Clone, clap::Args)]
+pub(crate) struct Serving {
+    /// Serve the Model Context Protocol over stdin/stdout (tool results are
+    /// always v1 JSON records)
+    #[arg(
+        long,
+        conflicts_with_all = [
+            "watch",
+            "journald",
+            "pty",
+            "tee",
+            "tee_dir",
+            "raw",
+            "max_tokens",
+            "query",
+            "no_summary"
+        ]
+    )]
+    pub(crate) mcp: bool,
+
+    /// Directory whose log files the server may read (repeatable; default: the
+    /// current directory)
+    #[arg(long = "allow", value_name = "DIR", action = ArgAction::Append, requires = "mcp")]
+    pub(crate) allow: Vec<PathBuf>,
+}
+
 impl Cli {
     /// Validate the combination and resolve it into a [`Config`].
     ///
@@ -280,20 +333,50 @@ impl Cli {
     pub(crate) fn config(self) -> Result<Config> {
         let watching = !self.watching.watch.is_empty() || self.watching.journald;
         let multi_source = self.multi_source();
+        let serving = self.serving.mcp;
 
-        let mode = match (watching, self.terminal.pty, self.command.is_empty()) {
-            (true, _, _) => Mode::Watch,
-            (false, true, true) => bail!("--pty needs a command to run: hushlog --pty -- <cmd>"),
-            (false, true, false) => Mode::Pty,
-            (false, false, false) => Mode::Wrap,
-            (false, false, true) => Mode::Pipe,
+        let mode = if serving {
+            Mode::Serve
+        } else {
+            match (watching, self.terminal.pty, self.command.is_empty()) {
+                (true, _, _) => Mode::Watch,
+                (false, true, true) => {
+                    bail!("--pty needs a command to run: hushlog --pty -- <cmd>")
+                }
+                (false, true, false) => Mode::Pty,
+                (false, false, false) => Mode::Wrap,
+                (false, false, true) => Mode::Pipe,
+            }
         };
 
         if self.command.first().is_some_and(String::is_empty) {
             bail!("the wrapped command's program name is empty");
         }
 
-        let watch = self.watch_config(watching, multi_source)?;
+        // `hushlog serve --mcp` reads well, but `serve` is not a subcommand: it
+        // is the wrapped command slot, and any other token there would be a
+        // command the server silently ignored. Refuse that instead.
+        if serving
+            && !self.command.is_empty()
+            && (self.command.len() != 1 || self.command[0] != "serve")
+        {
+            bail!(
+                "--mcp serves the Model Context Protocol; only `hushlog serve --mcp` is accepted"
+            );
+        }
+
+        let watch = if serving {
+            None
+        } else {
+            self.watch_config(watching, multi_source)?
+        };
+        let serve = serving.then(|| ServeConfig {
+            roots: if self.serving.allow.is_empty() {
+                vec![PathBuf::from(".")]
+            } else {
+                self.serving.allow.clone()
+            },
+        });
 
         // `--query` emits structured records, so it needs a machine-readable
         // format. Plain is the default format, so upgrade it to JSON; TTY and
@@ -326,6 +409,7 @@ impl Cli {
             query: self.query,
             command: self.command,
             watch,
+            serving: serve,
             detect_format: !multi_source,
         })
     }
@@ -576,5 +660,67 @@ mod tests {
             .unwrap();
         assert_eq!(cli.mode, Mode::Wrap);
         assert_eq!(cli.command, ["cargo", "build", "--jobs", "8"]);
+    }
+
+    #[test]
+    fn mcp_defaults_to_the_current_directory_as_its_only_root() {
+        let config = Cli::try_parse_from(["hushlog", "--mcp"])
+            .unwrap()
+            .config()
+            .unwrap();
+        assert_eq!(config.mode, Mode::Serve);
+        assert!(config.watch.is_none());
+        let serve = config.serving.expect("--mcp resolves a serve config");
+        assert_eq!(serve.roots, [PathBuf::from(".")]);
+    }
+
+    #[test]
+    fn mcp_accepts_the_serve_spelling_and_accumulates_roots() {
+        let config = Cli::try_parse_from([
+            "hushlog", "serve", "--mcp", "--allow", "logs", "--allow", "fixtures",
+        ])
+        .unwrap()
+        .config()
+        .unwrap();
+        assert_eq!(config.mode, Mode::Serve);
+        assert_eq!(
+            config.serving.expect("--mcp resolves a serve config").roots,
+            [PathBuf::from("logs"), PathBuf::from("fixtures")]
+        );
+    }
+
+    #[test]
+    fn mcp_refuses_any_other_positional_token() {
+        let err = Cli::try_parse_from(["hushlog", "watch", "--mcp"])
+            .unwrap()
+            .config()
+            .expect_err("`watch` is a command, not the MCP server")
+            .to_string();
+        assert!(err.contains("serve --mcp"), "{err}");
+    }
+
+    #[test]
+    fn allow_needs_mcp() {
+        let err = Cli::try_parse_from(["hushlog", "--allow", "."])
+            .expect_err("--allow only means something to the server")
+            .to_string();
+        assert!(err.contains("mcp"), "{err}");
+    }
+
+    #[test]
+    fn mcp_cannot_be_combined_with_flags_a_tool_run_decides() {
+        for extra in [
+            &["--tee", "x.log"][..],
+            &["--max-tokens", "10"][..],
+            &["--query", "level == error"][..],
+            &["--raw"][..],
+        ] {
+            let mut argv = vec!["hushlog", "--mcp"];
+            argv.extend(extra);
+            assert!(
+                Cli::try_parse_from(&argv).is_err(),
+                "{extra:?} must not be silently ignored by the server"
+            );
+        }
     }
 }

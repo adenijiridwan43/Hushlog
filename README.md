@@ -206,6 +206,8 @@ The `--tee` file is written before redaction and is never anonymised. If you nee
 | `--poll-interval <MS>` | `250` | How often watched files are checked. |
 | `--tee-dir <DIR>` | off | One byte-exact log per watched source. |
 | `--anonymize` | off | Redact sensitive values in the rendered output; the tee file stays untouched. |
+| `--mcp` | off | Serve the Model Context Protocol over stdin/stdout. |
+| `--allow <DIR>` | `.` | Directory the MCP server may read; repeatable. |
 
 ### Limiting output for an agent
 
@@ -247,7 +249,7 @@ Absolute throughput varies by machine, so the number that matters is the ratio t
 | byte scan + split | ~980 |
 | ingest | ~117 |
 | normalise (mask + fingerprint) | ~37 |
-| classify (79 rules) | ~80 |
+| classify (104 rules) | ~80 |
 | **the full pipeline** | **~15** |
 
 A 100 MB build log takes a few seconds. The benchmark measures the pipeline the binary actually runs, on both a corpus of mostly unique lines and a real capture of mostly repeats. The project's floor is 1% of the byte-scan baseline. You can check it yourself with `cargo run --release --example stage_bench`.
@@ -264,6 +266,34 @@ hushlog --query 'level == warning' --format csv -- cargo build
 ```
 
 `--query` implies JSON output unless you ask for CSV. Every record carries a `type`, so a consumer can tell an emitted line, a folded group, a block or the final summary apart without guessing. The grammar and measured examples are in [docs/AGENT-INTERFACE.md](https://github.com/adenijiridwan43/Hushlog/blob/main/docs/AGENT-INTERFACE.md).
+
+## Model Context Protocol server
+
+`hushlog serve --mcp` runs an MCP server over stdin/stdout, so an agent can ask
+about a log file directly instead of scraping rendered text:
+
+```sh
+hushlog serve --mcp --allow ./logs
+```
+
+The server exposes four tools, all returning the same v1 JSON records as
+`--format json`:
+
+| Tool | Answers |
+|---|---|
+| `get_errors` | The lines classified as errors, exactly as `--query 'level == error'` finds them. |
+| `get_summary` | The exact end-of-run summary: lines in, out, folded, suppressed, errors and groups. |
+| `search` | Records matching any `--query` expression. |
+| `get_health` | Version, protocol revision, loaded rule and pack counts, and the allowed roots. |
+
+Every path argument must resolve inside an `--allow` root; the current
+directory is the default. Anything outside is refused, not filtered. A `limit`
+caps a result and `truncated: true` says it was cut. Add `--anonymize` to
+redact the records the tools return, which is what you want when the transcript
+is shared or runs in a sandbox.
+
+There is no account, no API key and no network call: the tools read local files
+through the same pipeline as the CLI, and nothing leaves the machine.
 
 ---
 

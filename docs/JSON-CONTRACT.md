@@ -60,6 +60,15 @@ lines: the exact counts and the path to the byte-exact copy make that hiding
 recoverable (`AGENTS.md` section 1). See the flag's section in the README for
 the suppression order.
 
+## Model Context Protocol
+
+`hushlog serve --mcp` returns these same v1 records from its tools, so a record
+parsed from a tool result and one parsed from `--format json` follow the same
+schema and the same compatibility policy. `get_errors` and `search` return line
+records; `get_summary` returns the single `summary` record. A tool result also
+carries `path`, `count` and `truncated`, which describe the query rather than
+the record stream.
+
 ## Compatibility policy
 
 - A new optional field may be added within v1 without a version bump.
