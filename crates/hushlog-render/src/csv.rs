@@ -167,6 +167,26 @@ impl CsvRenderer {
                 plain: "",
             })?;
         }
+        if let Some(forward) = summary.forward {
+            self.emit_row(&CsvRow {
+                typ: "forward_summary",
+                no: "",
+                stream: "",
+                level: "",
+                rule_id: "",
+                count: "",
+                detail: &format!(
+                    "destinations={} queued={} delivered={} failed={} dropped={}",
+                    forward.destinations,
+                    forward.queued,
+                    forward.delivered,
+                    forward.failed,
+                    forward.dropped
+                ),
+                raw: "",
+                plain: "",
+            })?;
+        }
         Ok(())
     }
 

@@ -114,6 +114,7 @@ pub fn sample_summary() -> Summary {
         tokens_suppressed: 0,
         max_tokens: None,
         tee_path: Some("hushlog-full.log".to_string()),
+        forward: None,
     }
 }
 

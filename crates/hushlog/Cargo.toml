@@ -35,6 +35,7 @@ bzip2.workspace = true
 glob.workspace = true
 signal-hook.workspace = true
 serde_json.workspace = true
+ureq.workspace = true
 
 [dev-dependencies]
 proptest = "1"

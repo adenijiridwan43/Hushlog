@@ -37,6 +37,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a resume when activity returns. An anomaly is additive: it is an `anomaly`
   JSON record or one `[hushlog] anomaly: ...` line, and every input line is
   still emitted. The clock lives in the binary, so `hushlog-core` stays pure.
+- `--loki`, `--otlp` and `--webhook` for watch mode: push the rendered stream to
+  a Loki server or an OTLP/HTTP logs endpoint, and POST every anomaly to a
+  webhook. Forwarding is additive (stdout, the summary and `--tee` are
+  unchanged), batched and retried behind a bounded queue, and reports exact
+  `delivered`/`failed`/`dropped` counts in the summary and a `forward_summary`
+  record. `--forward-header` supplies request headers, with `env:VAR` to read a
+  token from the environment instead of the process list.
 
 ### Changed
 

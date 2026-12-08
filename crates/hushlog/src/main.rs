@@ -38,6 +38,7 @@ mod args;
 mod budget;
 mod decompress;
 mod explain;
+mod forward;
 mod mcp;
 mod pipe;
 mod pipeline;

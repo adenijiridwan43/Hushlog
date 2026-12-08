@@ -44,6 +44,15 @@ impl RuleNames {
     fn get(&self, id: RuleId) -> Option<String> {
         self.0.borrow().get(usize::from(id.0)).cloned()
     }
+
+    /// Resolve a rule id to its stable name.
+    ///
+    /// Public because the forwarder sends the name, not the index, to an
+    /// observability backend: an index is only meaningful inside this process.
+    #[must_use]
+    pub fn name(&self, id: RuleId) -> Option<String> {
+        self.get(id)
+    }
 }
 
 /// Emits one compact JSON record per [`Event`].
@@ -146,6 +155,20 @@ struct AnomalyRec {
     message: String,
 }
 
+/// Delivery accounting for `--loki` / `--otlp` / `--webhook`. Emitted after
+/// `summary` only when forwarding was requested, exactly as `budget_summary`
+/// is emitted only when a budget was requested.
+#[derive(Serialize)]
+struct ForwardSummaryRec {
+    schema_version: &'static str,
+    sequence: u64,
+    destinations: u32,
+    queued: u64,
+    delivered: u64,
+    failed: u64,
+    dropped: u64,
+}
+
 /// Every record carries a `type`, so a consumer can tell what it is holding
 /// without a schema for the stream as a whole.
 #[derive(Serialize)]
@@ -166,6 +189,7 @@ enum Record<'a> {
     Anomaly(AnomalyRec),
     Summary(SummaryRec<'a>),
     BudgetSummary(BudgetSummaryRec<'a>),
+    ForwardSummary(ForwardSummaryRec),
 }
 
 impl JsonRenderer {
@@ -289,6 +313,17 @@ impl Renderer for JsonRenderer {
                         tokens_suppressed: summary.tokens_suppressed,
                         lines_suppressed: summary.lines_suppressed,
                         tee_path: summary.tee_path.as_deref(),
+                    }))?;
+                }
+                if let Some(forward) = summary.forward {
+                    self.write_record(&Record::ForwardSummary(ForwardSummaryRec {
+                        schema_version: SCHEMA_VERSION,
+                        sequence: self.sequence.saturating_add(1),
+                        destinations: forward.destinations,
+                        queued: forward.queued,
+                        delivered: forward.delivered,
+                        failed: forward.failed,
+                        dropped: forward.dropped,
                     }))?;
                 }
                 Ok(())

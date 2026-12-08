@@ -307,6 +307,40 @@ pub trait Renderer {
     fn render(&mut self, e: &Event) -> std::io::Result<()>;
 }
 
+/// What happened to the optional `--loki` / `--otlp` / `--webhook` forwarding.
+///
+/// Forwarding is additive: the local output, the summary and `--tee` are
+/// unaffected by a destination that is slow or down. These counts exist so a
+/// lost copy is never silent -- `AGENTS.md` section 1 applies to every copy of
+/// a line, not just the one on stdout.
+///
+/// A record is `delivered` only when every destination configured for it
+/// accepted it. `failed` means it reached the forwarder but no attempt
+/// succeeded; `dropped` means the bounded queue was full and it never left the
+/// process. `queued == delivered + failed` when the worker completed normally;
+/// `queued + dropped` is everything offered.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ForwardStats {
+    /// How many endpoints the run was forwarding to.
+    pub destinations: u32,
+    /// Records accepted by the forwarder's queue.
+    pub queued: u64,
+    /// Records every configured destination accepted.
+    pub delivered: u64,
+    /// Records no destination accepted after the retries ran out.
+    pub failed: u64,
+    /// Records dropped because the bounded queue was full.
+    pub dropped: u64,
+}
+
+impl ForwardStats {
+    /// Records that were offered to forwarding, whether or not they fit.
+    #[must_use]
+    pub const fn offered(&self) -> u64 {
+        self.queued.saturating_add(self.dropped)
+    }
+}
+
 /// End-of-run accounting shown to the user.
 ///
 /// The counts here are the safety net for the lossless principle: whatever the
@@ -336,6 +370,8 @@ pub struct Summary {
     pub max_tokens: Option<u64>,
     /// Where the verbatim log was written, if `--tee` was used.
     pub tee_path: Option<String>,
+    /// Forwarding accounting, when `--loki`, `--otlp` or `--webhook` was used.
+    pub forward: Option<ForwardStats>,
 }
 
 impl std::fmt::Display for Summary {
@@ -366,6 +402,21 @@ impl std::fmt::Display for Summary {
         }
         if let Some(p) = &self.tee_path {
             write!(f, " | full log: {p}")?;
+        }
+        if let Some(forward) = &self.forward {
+            write!(
+                f,
+                " | forwarded {} of {} to {} destination(s)",
+                thousands(forward.delivered),
+                thousands(forward.offered()),
+                forward.destinations,
+            )?;
+            if forward.dropped > 0 {
+                write!(f, ", {} dropped", thousands(forward.dropped))?;
+            }
+            if forward.failed > 0 {
+                write!(f, ", {} failed", thousands(forward.failed))?;
+            }
         }
         Ok(())
     }

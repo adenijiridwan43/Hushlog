@@ -168,6 +168,7 @@ pub(crate) fn report_raw_summary(show: bool, lines: u64, bytes: u64, tee_path: O
         tokens_suppressed: 0,
         max_tokens: None,
         tee_path,
+        forward: None,
     };
     eprintln!("hushlog: {summary} | {bytes} bytes passed through unfiltered");
 }

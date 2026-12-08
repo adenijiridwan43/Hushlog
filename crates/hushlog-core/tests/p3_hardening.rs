@@ -10,8 +10,8 @@
 use std::collections::BTreeSet;
 
 use hushlog_core::{
-    Classified, CollapsePolicy, Collapser, Event, FoldingCollapser, Ingest, Level, Line, Stream,
-    Summary,
+    Classified, CollapsePolicy, Collapser, Event, FoldingCollapser, ForwardStats, Ingest, Level,
+    Line, Stream, Summary,
 };
 use proptest::prelude::{
     BoxedStrategy, ProptestConfig, Strategy, any, prop, prop_assert, prop_assert_eq, prop_assume,
@@ -202,6 +202,7 @@ proptest! {
             tokens_suppressed: 0,
             max_tokens: None,
             tee_path: None,
+            forward: None,
         };
         prop_assert_eq!(
             s.lines_in,
@@ -211,6 +212,37 @@ proptest! {
         // Display formats thousands separators at any magnitude without panicking.
         let _ = s.to_string();
     }
+}
+
+#[test]
+fn a_forwarded_run_names_its_losses_in_the_summary() {
+    // `delivered` counts only records every destination accepted; anything
+    // offered but not delivered is visible as `dropped` or `failed`, so a lost
+    // copy is never silent (AGENTS.md section 1).
+    let summary = Summary {
+        lines_in: 10,
+        lines_out: 4,
+        errors: 0,
+        groups: 0,
+        lines_folded: 0,
+        lines_suppressed: 0,
+        token_estimate: 0,
+        tokens_suppressed: 0,
+        max_tokens: None,
+        tee_path: Some("full.log".to_string()),
+        forward: Some(ForwardStats {
+            destinations: 2,
+            queued: 8,
+            delivered: 5,
+            failed: 2,
+            dropped: 1,
+        }),
+    };
+    let text = summary.to_string();
+    assert!(text.contains("forwarded 5 of 9"), "{text}");
+    assert!(text.contains("2 destination(s)"), "{text}");
+    assert!(text.contains("1 dropped"), "{text}");
+    assert!(text.contains("2 failed"), "{text}");
 }
 
 #[test]

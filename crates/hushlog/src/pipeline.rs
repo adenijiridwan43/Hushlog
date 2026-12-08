@@ -33,6 +33,7 @@ use crate::anomaly::AnomalyDetector;
 use crate::args::{self, Config};
 use crate::budget::Budget;
 use crate::explain::Explainer;
+use crate::forward::{Forwarder, LineJob};
 use crate::query::Query;
 use crate::sink::SharedOut;
 
@@ -109,6 +110,9 @@ pub(crate) struct Pipeline {
     /// The opt-in `--anomaly` detector. Watch-only, because it needs a clock
     /// tick even when no input arrives; `None` in every other mode.
     anomaly: Option<AnomalyDetector>,
+    /// The opt-in `--loki` / `--otlp` / `--webhook` forwarder. Watch-only, and
+    /// additive: it never changes what is rendered locally.
+    forward: Option<Forwarder>,
 }
 
 impl Pipeline {
@@ -222,6 +226,11 @@ impl Pipeline {
                 .as_ref()
                 .and_then(|watch| watch.anomaly.as_ref())
                 .map(|cfg| AnomalyDetector::with_config(cfg.clone(), Instant::now())),
+            forward: config
+                .watch
+                .as_ref()
+                .and_then(|watch| watch.forward.as_ref())
+                .map(Forwarder::start),
         })
     }
 
@@ -331,17 +340,32 @@ impl Pipeline {
         }
         self.handle(tail)?;
 
-        if self.query.is_some() {
+        let mut events = if self.query.is_some() {
             // Query mode bypasses the collapser, so the summary is rendered here.
-            self.render_all(vec![Event::Summary(self.stats.clone())])?;
+            vec![Event::Summary(self.stats.clone())]
         } else {
-            let events = self.collapser.finish();
-            self.render_all(events)?;
+            self.collapser.finish()
+        };
+        // The summary must carry the forwarder's final counts, so it is held
+        // back until the queue has drained. Every other event is rendered and
+        // forwarded first.
+        let summary = events
+            .iter()
+            .position(|event| matches!(event, Event::Summary(_)))
+            .map(|index| events.remove(index));
+        self.render_all(events)?;
+
+        let stats = self.forward.take().map(Forwarder::shutdown);
+        if let Some(mut event) = summary {
+            if let (Some(stats), Event::Summary(summary)) = (stats, &mut event) {
+                summary.forward = Some(stats);
+            }
+            self.render_all(vec![event])?;
         }
         if let Some(explain) = self.explain.as_mut() {
             explain.flush()?;
         }
-        self.out.flush()
+        self.flush_out()
     }
 
     /// Classify, collapse and render a batch of freshly framed lines.
@@ -454,6 +478,47 @@ impl Pipeline {
         self.render_all(events)
     }
 
+    /// Offer one admitted event to the forwarder, if forwarding is running.
+    ///
+    /// Additive and best-effort: it never changes the local render and never
+    /// blocks on the network. Forwarding is a record stream like `json`, so a
+    /// folded group appears once per fold event, each naming its running count
+    /// (`AGENTS.md` section 1.1.1). The exact total stays in the summary.
+    ///
+    /// The text sent is `plain` (ANSI stripped), because a backend stores text,
+    /// not terminal escapes; the byte-exact copy remains `--tee`.
+    fn forward_event(&self, event: &Event) {
+        let Some(forward) = self.forward.as_ref() else {
+            return;
+        };
+        match event {
+            Event::Emit(classified) => {
+                if forward.wants_lines() {
+                    forward.offer_line(LineJob {
+                        text: classified.line.plain.clone(),
+                        level: classified.level,
+                        stream: classified.line.stream,
+                        rule: classified.rule_id.and_then(|id| self.rule_names.name(id)),
+                        fold_count: 1,
+                    });
+                }
+            }
+            Event::Folded { count, sample, .. } => {
+                if forward.wants_lines() {
+                    forward.offer_line(LineJob {
+                        text: sample.line.plain.clone(),
+                        level: sample.level,
+                        stream: sample.line.stream,
+                        rule: sample.rule_id.and_then(|id| self.rule_names.name(id)),
+                        fold_count: *count,
+                    });
+                }
+            }
+            Event::Anomaly(anomaly) => forward.offer_anomaly(*anomaly),
+            Event::BlockStart(_) | Event::BlockEnd(_) | Event::Summary(_) => {}
+        }
+    }
+
     /// Hand a batch of events to the explainer and then the renderer.
     fn render_all(&mut self, events: Vec<Event>) -> io::Result<()> {
         for mut event in events {
@@ -476,6 +541,11 @@ impl Pipeline {
             if let Event::Summary(summary) = &mut event {
                 self.budget.apply_to_summary(summary);
             }
+
+            // Forwarding ships exactly what was admitted, and it continues even
+            // when stdout is gone: `hushlog ... | head` must not stop the
+            // backend copy.
+            self.forward_event(&event);
 
             // `--explain` and the summary are the two things that keep
             // `--no-summary` honest: a reader who turned the summary off must

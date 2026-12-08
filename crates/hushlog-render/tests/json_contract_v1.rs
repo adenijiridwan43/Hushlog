@@ -6,7 +6,7 @@ mod support;
 use hushlog_core::{Anomaly, AnomalyKind, Event};
 use hushlog_render::{Format, RuleNames, renderer_with_names};
 use serde_json::Value;
-use support::{render_with, sample_events, sample_summary};
+use support::{render, render_with, sample_events, sample_summary};
 
 fn names() -> RuleNames {
     // `RuleId` is an index into the rule set; the fixture uses ids 1, 2 and 3.
@@ -115,6 +115,56 @@ fn a_budgeted_run_ends_with_an_exact_budget_record() {
     assert_eq!(last["tokens_suppressed"], 23);
     assert_eq!(last["lines_suppressed"], 7);
     assert_eq!(last["tee_path"], "hushlog-full.log");
+}
+
+#[test]
+fn a_forwarded_run_ends_with_an_exact_forward_record() {
+    let mut summary = sample_summary();
+    summary.forward = Some(hushlog_core::ForwardStats {
+        destinations: 2,
+        queued: 40,
+        delivered: 37,
+        failed: 2,
+        dropped: 1,
+    });
+    let out = render_with(
+        |sink| renderer_with_names(Format::Json, sink, names()),
+        &[Event::Summary(summary)],
+    );
+    let recs = records(&out);
+    assert_eq!(recs.len(), 2);
+
+    let last = &recs[1];
+    assert_eq!(last["type"], "forward_summary");
+    assert_eq!(last["schema_version"], "1");
+    assert_eq!(last["sequence"], 2);
+    assert_eq!(last["destinations"], 2);
+    assert_eq!(last["queued"], 40);
+    assert_eq!(last["delivered"], 37);
+    assert_eq!(last["failed"], 2);
+    assert_eq!(last["dropped"], 1);
+}
+
+#[test]
+fn a_forwarded_run_adds_one_csv_forward_row() {
+    let mut summary = sample_summary();
+    summary.forward = Some(hushlog_core::ForwardStats {
+        destinations: 2,
+        queued: 40,
+        delivered: 37,
+        failed: 2,
+        dropped: 1,
+    });
+    let out = render(Format::Csv, &[Event::Summary(summary)]);
+    let rows: Vec<&str> = out
+        .lines()
+        .filter(|line| line.starts_with("forward_summary,"))
+        .collect();
+    assert_eq!(rows.len(), 1, "exactly one counting row: {out}");
+    assert!(
+        rows[0].contains("destinations=2 queued=40 delivered=37 failed=2 dropped=1"),
+        "{out}"
+    );
 }
 
 #[test]

@@ -209,6 +209,10 @@ The `--tee` file is written before redaction and is never anonymised. If you nee
 | `--anomaly-window <SECS>` | `60` | Seconds per anomaly counting window. |
 | `--anomaly-sigma <F>` | `2.0` | Standard deviations above the baseline that count as a spike. |
 | `--anomaly-silence <SECS>` | `120` | Seconds without a line before silence is reported. |
+| `--loki <URL>` | off | Watch mode only: push rendered records to Loki. |
+| `--otlp <URL>` | off | Watch mode only: push rendered records to an OTLP/HTTP logs endpoint. |
+| `--webhook <URL>` | off | Watch mode only: POST each anomaly to `<URL>` as JSON. |
+| `--forward-header <NAME: VALUE>` | off | Extra header on forwarded requests; write `VALUE` as `env:VAR` to keep a token out of the process list. Repeatable. |
 | `--anonymize` | off | Redact sensitive values in the rendered output; the tee file stays untouched. |
 | `--mcp` | off | Serve the Model Context Protocol over stdin/stdout. |
 | `--allow <DIR>` | `.` | Directory the MCP server may read; repeatable. |
@@ -253,6 +257,44 @@ hushlog --watch app.log --anomaly
 
 # A tighter window for a fast service
 hushlog --watch app.log --anomaly --anomaly-window 10 --anomaly-sigma 3 --anomaly-silence 30
+```
+
+### Sending the stream to Loki, OTLP or a webhook
+
+`--loki`, `--otlp` and `--webhook` (watch mode only) push a second copy of what
+hushlog already shows. They are **additive**: stdout, the end-of-run summary and
+the byte-exact `--tee` file do not change. A backend that is slow or down can
+only fail to receive its copy; it can never hide a line, and the loss is counted.
+
+- `--loki <URL>` sends a Loki push body, grouped into streams by level, source
+  and rule. Give a bare origin (`http://loki:3100`) and hushlog appends
+  `/loki/api/v1/push`, or give the full endpoint.
+- `--otlp <URL>` sends an OTLP/HTTP JSON logs body. A bare origin gets
+  `/v1/logs`. Levels map to OTLP severities (`Error` → 17, `Warning` → 13,
+  `Info`/`Progress` → 9, `Trace` → 5).
+- `--webhook <URL>` receives one JSON POST per anomaly, the same shape the
+  `anomaly` JSON record carries.
+
+The text sent is the plain (colour-stripped) line, because a backend stores
+text, not terminal escapes; `--tee` remains the byte-exact copy. Like `json`
+and `csv`, forwarding is a record stream: a folded group appears once per fold
+event, each with its running `fold_count`, and the end-of-run summary carries
+the exact total.
+
+Network I/O runs on its own thread behind a bounded queue, so a slow endpoint
+never stalls the pipeline. Requests are batched, retried with backoff, and a
+permanent `4xx` is not retried. If the queue fills, records are **dropped and
+counted**, never discarded silently: the summary reports how many were
+forwarded, dropped and failed, and `--format json` adds a `forward_summary`
+record. Put an endpoint token in an environment variable and pass it as
+`env:VAR`, so it never appears in `ps` or shell history:
+
+```sh
+# Ship to Loki and alert a chat webhook on anomalies, token from the environment
+hushlog --watch app.log --anomaly \
+  --loki http://loki:3100 \
+  --webhook https://hooks.example/alerts \
+  --forward-header "Authorization: env:LOKI_TOKEN"
 ```
 
 ---

@@ -24,6 +24,7 @@ use hushlog_render::Format;
 use anyhow::{Context as _, Result, bail};
 
 use crate::anomaly::AnomalyConfig;
+use crate::forward::ForwardConfig;
 
 /// Which of the four run shapes the arguments asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,6 +66,8 @@ pub(crate) struct WatchConfig {
     pub(crate) tee_dir: Option<PathBuf>,
     /// Emit anomaly signals (error-rate spikes and silence) as they are found.
     pub(crate) anomaly: Option<AnomalyConfig>,
+    /// Ship the filtered stream and alerts to a backend, if asked.
+    pub(crate) forward: Option<ForwardConfig>,
 }
 
 /// Everything a run needs, after parsing and after every "this combination does
@@ -324,6 +327,28 @@ pub(crate) struct Watching {
         requires = "anomaly"
     )]
     pub(crate) anomaly_silence: u64,
+
+    /// Push rendered records to a Loki server (watch mode only)
+    #[arg(long, value_name = "URL")]
+    pub(crate) loki: Option<String>,
+
+    /// Push rendered records to an OTLP/HTTP logs endpoint (watch mode only)
+    #[arg(long, value_name = "URL")]
+    pub(crate) otlp: Option<String>,
+
+    /// POST every anomaly to URL as JSON (watch mode only)
+    #[arg(long, value_name = "URL")]
+    pub(crate) webhook: Option<String>,
+
+    /// Extra header for every forwarded request, `NAME: VALUE` (repeatable).
+    /// Write `VALUE` as `env:VAR` to read the secret from the environment
+    /// instead of the process list.
+    #[arg(
+        long = "forward-header",
+        value_name = "NAME: VALUE",
+        action = ArgAction::Append
+    )]
+    pub(crate) forward_header: Vec<String>,
 }
 
 /// `--mcp`: serve the Model Context Protocol over stdin/stdout.
@@ -349,7 +374,11 @@ pub(crate) struct Serving {
             "max_tokens",
             "query",
             "no_summary",
-            "anomaly"
+            "anomaly",
+            "loki",
+            "otlp",
+            "webhook",
+            "forward_header"
         ]
     )]
     pub(crate) mcp: bool,
@@ -486,6 +515,13 @@ impl Cli {
             if self.watching.anomaly {
                 bail!("--anomaly needs --watch or --journald: it judges a stream over time");
             }
+            if self.watching.loki.is_some()
+                || self.watching.otlp.is_some()
+                || self.watching.webhook.is_some()
+                || !self.watching.forward_header.is_empty()
+            {
+                bail!("--loki, --otlp and --webhook need --watch or --journald");
+            }
             return Ok(None);
         }
         if self.watching.journald && !cfg!(target_os = "linux") {
@@ -537,8 +573,98 @@ impl Cli {
             poll: std::time::Duration::from_millis(self.watching.poll_interval),
             tee_dir: self.watching.tee_dir.clone(),
             anomaly,
+            forward: self.forward_config()?,
         }))
     }
+
+    /// Resolve `--loki`, `--otlp`, `--webhook` and `--forward-header`.
+    ///
+    /// # Errors
+    ///
+    /// Refuses a header with no endpoint, a URL that is not http(s), and a
+    /// header whose `env:` value names an unset variable. The variable name is
+    /// reported, never its value, so a secret cannot leak into a log through an
+    /// error message.
+    fn forward_config(&self) -> Result<Option<ForwardConfig>> {
+        let has_endpoint = self.watching.loki.is_some()
+            || self.watching.otlp.is_some()
+            || self.watching.webhook.is_some();
+        if !has_endpoint {
+            if !self.watching.forward_header.is_empty() {
+                bail!("--forward-header needs --loki, --otlp or --webhook");
+            }
+            return Ok(None);
+        }
+        for (flag, url) in [
+            ("--loki", &self.watching.loki),
+            ("--otlp", &self.watching.otlp),
+            ("--webhook", &self.watching.webhook),
+        ] {
+            if let Some(url) = url {
+                if !(url.starts_with("http://") || url.starts_with("https://")) {
+                    // Do not echo the URL: it may carry credentials in its
+                    // userinfo, and an error can end up in a log.
+                    bail!("{flag} needs an http:// or https:// URL");
+                }
+            }
+        }
+        let mut headers = Vec::with_capacity(self.watching.forward_header.len());
+        for raw in &self.watching.forward_header {
+            headers.push(parse_forward_header(raw)?);
+        }
+        Ok(Some(ForwardConfig {
+            loki: self.watching.loki.clone(),
+            otlp: self.watching.otlp.clone(),
+            webhook: self.watching.webhook.clone(),
+            headers,
+        }))
+    }
+}
+
+/// Parse one `--forward-header` value.
+///
+/// A value written `env:VAR` is read from the environment at startup, so a
+/// token never appears in the process list or in shell history. The variable's
+/// name is reported on failure, never its value, so a secret cannot leak
+/// through an error message.
+///
+/// # Errors
+///
+/// Refuses a missing colon, an empty name or value, a name that is not an HTTP
+/// token, a value containing a line break (which could inject a header), and an
+/// `env:` reference to an unset variable.
+fn parse_forward_header(raw: &str) -> Result<(String, String)> {
+    // Never echo `raw`: the value may be a token typed literally, and an error
+    // message can end up in a log.
+    let (name, value) = raw
+        .split_once(':')
+        .context("--forward-header needs `NAME: VALUE`")?;
+    let name = name.trim();
+    let value = value.trim();
+    if name.is_empty() {
+        bail!("--forward-header has an empty name");
+    }
+    if value.is_empty() {
+        bail!("--forward-header {name:?} has an empty value");
+    }
+    if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        bail!("--forward-header name {name:?} must be letters, digits and '-'");
+    }
+    if value.contains('\r') || value.contains('\n') {
+        bail!("--forward-header {name:?} contains a line break");
+    }
+    let value = if let Some(var) = value.strip_prefix("env:") {
+        let var = var.trim();
+        if var.is_empty() {
+            bail!("--forward-header {name:?} names no environment variable");
+        }
+        std::env::var(var).with_context(|| {
+            format!("--forward-header {name:?} reads unset environment variable {var}")
+        })?
+    } else {
+        value.to_string()
+    };
+    Ok((name.to_string(), value))
 }
 
 impl Config {
@@ -830,6 +956,135 @@ mod tests {
         .expect_err("a zero window cannot mean anything")
         .to_string();
         assert!(zero.contains("--anomaly-window"), "{zero}");
+    }
+
+    #[test]
+    fn forwarding_resolves_into_the_watch_config() {
+        let config = Cli::try_parse_from([
+            "hushlog",
+            "--watch",
+            "app.log",
+            "--loki",
+            "http://127.0.0.1:3100",
+            "--otlp",
+            "http://127.0.0.1:4318/v1/logs",
+            "--webhook",
+            "https://hooks.example/anomaly",
+            "--forward-header",
+            "X-Scope-OrgID: tenant-a",
+        ])
+        .unwrap()
+        .config()
+        .unwrap();
+        let forward = config
+            .watch
+            .expect("a watch config")
+            .forward
+            .expect("forwarding is on");
+        assert_eq!(forward.loki.as_deref(), Some("http://127.0.0.1:3100"));
+        assert_eq!(
+            forward.otlp.as_deref(),
+            Some("http://127.0.0.1:4318/v1/logs")
+        );
+        assert_eq!(
+            forward.webhook.as_deref(),
+            Some("https://hooks.example/anomaly")
+        );
+        assert_eq!(
+            forward.headers,
+            vec![("X-Scope-OrgID".to_string(), "tenant-a".to_string())]
+        );
+        assert_eq!(forward.destinations(), 3);
+    }
+
+    #[test]
+    fn a_forward_header_env_reference_reports_the_variable_not_the_secret() {
+        let error = Cli::try_parse_from([
+            "hushlog",
+            "--watch",
+            "app.log",
+            "--loki",
+            "http://127.0.0.1:3100",
+            "--forward-header",
+            "Authorization: env:HUSHLOG_TEST_SURELY_UNSET_98765",
+        ])
+        .unwrap()
+        .config()
+        .expect_err("an unset variable cannot be read")
+        .to_string();
+        assert!(error.contains("HUSHLOG_TEST_SURELY_UNSET_98765"), "{error}");
+        assert!(error.contains("Authorization"), "{error}");
+    }
+
+    #[test]
+    fn forwarding_flags_are_refused_without_a_watch() {
+        for argv in [
+            &["--loki", "http://127.0.0.1:3100"][..],
+            &["--otlp", "http://127.0.0.1:4318"][..],
+            &["--webhook", "https://hooks.example/x"][..],
+        ] {
+            let mut full = vec!["hushlog"];
+            full.extend(argv);
+            let error = Cli::try_parse_from(full)
+                .unwrap()
+                .config()
+                .expect_err("forwarding needs a live stream")
+                .to_string();
+            assert!(
+                error.contains("--watch") || error.contains("--journald"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_forward_header_needs_an_endpoint_and_a_usable_url() {
+        let header_only = Cli::try_parse_from([
+            "hushlog",
+            "--watch",
+            "app.log",
+            "--forward-header",
+            "X-Test: 1",
+        ])
+        .unwrap()
+        .config()
+        .expect_err("a header with nowhere to go is a mistake")
+        .to_string();
+        assert!(header_only.contains("--forward-header"), "{header_only}");
+
+        let bad_url = Cli::try_parse_from([
+            "hushlog",
+            "--watch",
+            "app.log",
+            "--loki",
+            "ftp://127.0.0.1/loki",
+        ])
+        .unwrap()
+        .config()
+        .expect_err("only http(s) URLs can be posted to")
+        .to_string();
+        assert!(bad_url.contains("--loki"), "{bad_url}");
+    }
+
+    #[test]
+    fn a_malformed_forward_header_does_not_echo_its_value() {
+        // A typo must not turn a literal token into an error message, where it
+        // would land in a terminal, a CI log or a pasted bug report.
+        let error = Cli::try_parse_from([
+            "hushlog",
+            "--watch",
+            "app.log",
+            "--loki",
+            "http://127.0.0.1:3100",
+            "--forward-header",
+            "Authorization Bearer s3cr3t-token",
+        ])
+        .unwrap()
+        .config()
+        .expect_err("a header without a colon is refused")
+        .to_string();
+        assert!(error.contains("--forward-header"), "{error}");
+        assert!(!error.contains("s3cr3t-token"), "{error}");
     }
 
     #[test]

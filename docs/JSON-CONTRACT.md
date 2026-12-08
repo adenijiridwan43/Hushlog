@@ -8,7 +8,7 @@ Every record has:
 
 | Field | Meaning |
 |---|---|
-| `type` | `emit`, `folded`, `block_start`, `block_end`, `anomaly`, `summary` or `budget_summary` |
+| `type` | `emit`, `folded`, `block_start`, `block_end`, `anomaly`, `summary`, `budget_summary` or `forward_summary` |
 | `schema_version` | `"1"` on every record, including block and summary records |
 | `sequence` | 1-based position in this run's record stream; never repeats |
 
@@ -81,6 +81,17 @@ It carries `max_tokens`, `token_estimate`, `tokens_suppressed`,
 lines: the exact counts and the path to the byte-exact copy make that hiding
 recoverable (`AGENTS.md` section 1). See the flag's section in the README for
 the suppression order.
+
+## Forward records
+
+`forward_summary` is emitted immediately after `summary` when the run was
+started with `--loki`, `--otlp` or `--webhook`. It carries `destinations`,
+`queued`, `delivered`, `failed` and `dropped`. It exists because forwarding is
+a second copy that can be lost: `queued` records entered the bounded queue,
+`delivered` reached every configured destination, `failed` reached none after
+the retries, and `dropped` never left the process because the queue was full.
+`queued + dropped` is every record offered. The local output and `--tee` are
+unaffected by any of these counts. See the flag's section in the README.
 
 ## Model Context Protocol
 

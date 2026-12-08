@@ -52,6 +52,11 @@ crossbeam-channel = "0.5"
 portable-pty = "0.8"
 glob = "0.3"
 signal-hook = "0.3"
+# Blocking HTTP with rustls, for `--loki`/`--otlp`/`--webhook` forwarding. A
+# blocking client matches the synchronous pipeline; no async runtime is pulled
+# in. `default-features = false` keeps out the response-gzip decoder hushlog
+# never reads.
+ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 
 [profile.release]
 lto = "thin"
