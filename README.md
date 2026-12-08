@@ -149,6 +149,41 @@ so the first file's format cannot reorder the rules that classify the rest.
 
 ---
 
+## Exploring a log in the terminal
+
+`--tui` opens a log in an interactive viewer instead of printing it. The rows
+are the same filtered stream: fold groups collapse into one row, errors are
+kept, and the header carries the exact counts.
+
+```sh
+# Open one or more files
+hushlog --tui app.log worker.log
+
+# Or read a pipe first, then interact
+cat ci.log | hushlog --tui
+```
+
+| Key | Action |
+|---|---|
+| `j` / `k`, arrows | Move one row |
+| PgUp / PgDn, Ctrl-U / Ctrl-D | Move one page |
+| `g` / `G` | First / last row |
+| `e`, Enter, Space | Expand or collapse a fold group |
+| `n` / `N` | Jump to the next / previous error |
+| `h` / `l`, arrows | Scroll horizontally |
+| `q`, Esc, Ctrl-C | Quit |
+
+A fold group is one row, not its members: the pipeline keeps one sample per
+group and a bounded number of groups, so replaying every repeat would be the
+unbounded memory it exists to avoid. Expanding shows the sample, the running
+count and where the exact repeats are. The view itself is capped; when it is,
+the header says exactly how many earlier rows left it, and the file is still
+the full log. `--tee` is not needed here (the input file *is* the full log); for
+a pipe, keep a copy with `tee` if you want one. The usual summary is printed
+after you quit.
+
+---
+
 ## What it understands
 
 Sixteen rule packs ship inside the binary, so they cannot go missing between release and run:
@@ -200,6 +235,7 @@ The `--tee` file is written before redaction and is never anonymised. If you nee
 | `--no-summary` | off | Suppress the end-of-run summary. |
 | `--pty` | off | Run the child on a pseudo-terminal. |
 | `--watch <FILE\|GLOB>` | off | Follow a file or glob live; repeatable. |
+| `--tui` | off | Explore a log interactively: expand fold groups, jump to errors. Positional arguments are the files to open. |
 | `--journald` | off | Follow the systemd journal (Linux only). |
 | `--journald-unit <UNIT>` | all | Restrict `--journald` to a unit; repeatable. |
 | `--from-start` | off | In watch mode, read existing files from the beginning. |

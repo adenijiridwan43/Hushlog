@@ -26,7 +26,7 @@ use anyhow::{Context as _, Result, bail};
 use crate::anomaly::AnomalyConfig;
 use crate::forward::ForwardConfig;
 
-/// Which of the four run shapes the arguments asked for.
+/// Which of the run shapes the arguments asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
     /// Read stdin, filter, write stdout.
@@ -39,6 +39,8 @@ pub(crate) enum Mode {
     Watch,
     /// Serve the Model Context Protocol over stdin/stdout.
     Serve,
+    /// Explore a log interactively in the terminal.
+    Tui,
 }
 
 /// What the MCP server may do, resolved from the flags.
@@ -125,12 +127,19 @@ UTF-8.
   cmd | hushlog [flags]           pipe mode
   hushlog [flags] -- cmd [args]   wrap mode, child's exit code propagated
   hushlog --watch FILE [flags]    follow files live, until Ctrl-C
+  hushlog --tui FILE [flags]      explore a log interactively
   hushlog serve --mcp [flags]     Model Context Protocol server
 
 Watch mode follows one or more files (or a glob) with a rotation-safe tail,
 merges them into one pipeline with a framer per source, and stops on Ctrl-C
 with a final summary. --tee-dir keeps one byte-exact log per source;
 --journald follows the systemd journal on Linux.
+
+TUI mode opens files in an interactive viewer: fold groups expand into their
+sample and running count, `n` jumps to the next error, `q` quits. With no file
+argument, a piped stdin is read to the end first. The view keeps the same
+pipeline as a batch run, and the summary (with the --tee path) is printed after
+the terminal is restored.
 
 Serve mode speaks JSON-RPC 2.0 over stdin/stdout for an MCP client. Its tools
 return the same v1 JSON records as --format json, read only files inside an
@@ -172,6 +181,9 @@ pub(crate) struct Cli {
 
     #[command(flatten)]
     pub(crate) watching: Watching,
+
+    #[command(flatten)]
+    pub(crate) viewing: Viewing,
 
     #[command(flatten)]
     pub(crate) serving: Serving,
@@ -351,6 +363,33 @@ pub(crate) struct Watching {
     pub(crate) forward_header: Vec<String>,
 }
 
+/// `--tui`: explore a log interactively.
+///
+/// A flag rather than a `tui` subcommand, for the same reason `--watch` is: a
+/// wrapped command may itself be called `tui`. The leading `tui` token is
+/// accepted for readability (`hushlog tui --tui app.log`), exactly as `serve`
+/// is for `--mcp`, and positional arguments are the files to open.
+#[derive(Debug, Clone, clap::Args)]
+pub(crate) struct Viewing {
+    /// Open the interactive viewer. Fold groups expand, `n` jumps to the next
+    /// error, `q` quits. Positional arguments are the files to open; with none,
+    /// a piped stdin is read first.
+    #[arg(
+        long,
+        conflicts_with_all = [
+            "watch",
+            "journald",
+            "pty",
+            "mcp",
+            "raw",
+            "tee",
+            "tee_dir",
+            "explain"
+        ]
+    )]
+    pub(crate) tui: bool,
+}
+
 /// `--mcp`: serve the Model Context Protocol over stdin/stdout.
 ///
 /// The transport is the process's own standard streams, so a client starts
@@ -401,9 +440,12 @@ impl Cli {
         let watching = !self.watching.watch.is_empty() || self.watching.journald;
         let multi_source = self.multi_source();
         let serving = self.serving.mcp;
+        let viewing = self.viewing.tui;
 
         let mode = if serving {
             Mode::Serve
+        } else if viewing {
+            Mode::Tui
         } else {
             match (watching, self.terminal.pty, self.command.is_empty()) {
                 (true, _, _) => Mode::Watch,
@@ -418,6 +460,13 @@ impl Cli {
 
         if self.command.first().is_some_and(String::is_empty) {
             bail!("the wrapped command's program name is empty");
+        }
+
+        // The viewer draws its own layout: a render format would be silently
+        // ignored, so refuse one instead of pretending it applies. `plain` is
+        // the default, so only an explicit non-plain choice can reach here.
+        if viewing && self.format != Format::Plain {
+            bail!("--tui draws its own view; --format does not apply to it");
         }
 
         // `hushlog serve --mcp` reads well, but `serve` is not a subcommand: it
@@ -459,6 +508,14 @@ impl Cli {
             None => self.format,
         };
 
+        // `hushlog tui --tui app.log` reads better, exactly as `serve` does for
+        // `--mcp`; the token is stripped only when the viewer is actually on.
+        let command = if viewing && self.command.first().is_some_and(|c| c == "tui") {
+            self.command[1..].to_vec()
+        } else {
+            self.command
+        };
+
         Ok(Config {
             mode,
             tee: self.lossless.tee,
@@ -474,7 +531,7 @@ impl Cli {
             summary: !self.lossless.no_summary,
             anonymize: self.lossless.anonymize,
             query: self.query,
-            command: self.command,
+            command,
             watch,
             serving: serve,
             detect_format: !multi_source,
@@ -885,6 +942,64 @@ mod tests {
             .expect_err("`watch` is a command, not the MCP server")
             .to_string();
         assert!(err.contains("serve --mcp"), "{err}");
+    }
+
+    #[test]
+    fn tui_takes_the_positional_slot_as_files() {
+        let config = Cli::try_parse_from(["hushlog", "--tui", "a.log", "b.log"])
+            .unwrap()
+            .config()
+            .unwrap();
+        assert_eq!(config.mode, Mode::Tui);
+        assert_eq!(config.command, ["a.log", "b.log"]);
+        assert!(config.watch.is_none());
+    }
+
+    #[test]
+    fn tui_strips_its_readability_token() {
+        let config = Cli::try_parse_from(["hushlog", "tui", "--tui", "a.log"])
+            .unwrap()
+            .config()
+            .unwrap();
+        assert_eq!(config.mode, Mode::Tui);
+        assert_eq!(config.command, ["a.log"]);
+    }
+
+    #[test]
+    fn tui_refuses_a_render_format_and_takes_flags() {
+        for argv in [
+            &["--tui", "--format", "json"][..],
+            &["--tui", "--raw"][..],
+            &["--tui", "--tee", "full.log"][..],
+            &["--tui", "--watch", "a.log"][..],
+            &["--tui", "--mcp"][..],
+        ] {
+            let mut full = vec!["hushlog"];
+            full.extend(argv);
+            // `--format json` is a plain config error, the rest are clap ones.
+            let refused = match Cli::try_parse_from(full.iter().copied()) {
+                Err(_) => true,
+                Ok(cli) => cli.config().is_err(),
+            };
+            assert!(refused, "{argv:?} must be refused");
+        }
+        // The flags that shape the view are accepted.
+        let config = Cli::try_parse_from([
+            "hushlog",
+            "--tui",
+            "--collapse-errors",
+            "--anonymize",
+            "--query",
+            "level == \"error\"",
+            "a.log",
+        ])
+        .unwrap()
+        .config()
+        .unwrap();
+        assert_eq!(config.mode, Mode::Tui);
+        assert!(config.policy.collapse_errors);
+        assert!(config.anonymize);
+        assert!(config.query.is_some());
     }
 
     #[test]

@@ -44,6 +44,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `delivered`/`failed`/`dropped` counts in the summary and a `forward_summary`
   record. `--forward-header` supplies request headers, with `env:VAR` to read a
   token from the environment instead of the process list.
+- `--tui`, an interactive viewer for a log file (or a piped stream): fold
+  groups expand into their sample and running count, `n`/`N` jump between
+  errors, and the view scrolls in both directions. It runs the same pipeline as
+  a batch run, so `--query`, `--max-tokens`, `--anonymize`, `--rules` and
+  `--collapse-errors` behave identically; the view is bounded and the header
+  says exactly how many earlier rows left it. The summary is printed when the
+  viewer exits.
 
 ### Changed
 
@@ -53,6 +60,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Real GitHub Actions errors are now classified as errors: cargo-deny's
   `error[unmaintained]` and the runner's `##[error]` annotation. They had always
   survived filtering; now the classification matches the text.
+
+### Fixed
+
+- `--anonymize` now redacts the `plain`/`message` field as well as `raw`. The
+  JSON contract exposes both, so redacting only one left the sensitive value
+  readable through the other.
 
 ## [0.1.0-alpha.3] - 2026-11-24
 

@@ -57,6 +57,11 @@ signal-hook = "0.3"
 # in. `default-features = false` keeps out the response-gzip decoder hushlog
 # never reads.
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
+# The interactive viewer. 0.29 is the newest release whose MSRV (1.74) is
+# below the workspace's 1.85; 0.30 requires 1.88. Default features bring the
+# crossterm backend, which is also re-exported, so hushlog never pins a
+# crossterm version of its own that could drift from ratatui's.
+ratatui = "0.29"
 
 [profile.release]
 lto = "thin"

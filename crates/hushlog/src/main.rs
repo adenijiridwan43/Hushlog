@@ -17,6 +17,7 @@
 //! | [`wrap`] | spawn, read both streams, propagate the exit code |
 //! | [`pty`] | the same, on a pseudo-terminal |
 //! | [`watch`] | follow files and the journal, with one framer per source |
+//! | [`tui`] | the interactive viewer: fold expansion and jump-to-error |
 //! | [`mcp`] | the Model Context Protocol server, over stdin/stdout |
 //! | [`explain`] | `--explain` annotations, on stderr so stdout stays clean |
 //! | [`sink`] | the stdout handle the renderer owns, and the one we flush |
@@ -46,6 +47,7 @@ mod pty;
 mod query;
 mod sink;
 mod tee;
+mod tui;
 mod watch;
 mod wrap;
 
@@ -102,6 +104,7 @@ fn run(cli: Cli) -> Result<i32> {
             watch::run(&config, watch)
         }
         Mode::Serve => mcp::run(&config),
+        Mode::Tui => tui::run(&config),
     }
 }
 

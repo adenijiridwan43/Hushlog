@@ -113,6 +113,10 @@ pub(crate) struct Pipeline {
     /// The opt-in `--loki` / `--otlp` / `--webhook` forwarder. Watch-only, and
     /// additive: it never changes what is rendered locally.
     forward: Option<Forwarder>,
+    /// Every event that passed the budget, kept for `--tui`. `None` in every
+    /// other mode; the viewer drains it after each chunk so a huge log never
+    /// doubles the run's memory.
+    capture: Option<Vec<Event>>,
 }
 
 impl Pipeline {
@@ -231,7 +235,28 @@ impl Pipeline {
                 .as_ref()
                 .and_then(|watch| watch.forward.as_ref())
                 .map(Forwarder::start),
+            capture: None,
         })
+    }
+
+    /// Keep a copy of every event that reaches the renderer, for `hushlog --tui`.
+    ///
+    /// The viewer drains it with [`Pipeline::take_captured`] after each chunk,
+    /// so the copy is bounded by the input chunk, not by the whole log.
+    pub(crate) fn enable_capture(&mut self) {
+        self.capture = Some(Vec::new());
+    }
+
+    /// Take the events captured since the last call.
+    pub(crate) fn take_captured(&mut self) -> Vec<Event> {
+        match self.capture.take() {
+            Some(captured) => {
+                // Re-arm: the viewer keeps draining chunk by chunk.
+                self.capture = Some(Vec::new());
+                captured
+            }
+            None => Vec::new(),
+        }
     }
 
     /// Feed one chunk of input bytes through every stage.
@@ -421,9 +446,15 @@ impl Pipeline {
             // Anonymize the rendered text (what the user sees). The tee file
             // is written byte-exact upstream of ingestion and is never
             // anonymized, so `--tee` plus `--anonymize` is safe.
+            //
+            // Both rendered fields are anonymized: `raw` is what the display
+            // formats print, and `plain` (aliased as `message` in the JSON
+            // contract) is what a machine consumer reads. Anonymizing only one
+            // would leak the value through the other.
             if self.anonymize {
                 if let Some(anon) = self.anonymizer.as_mut() {
                     classified.line.raw = anon.anonymize(&classified.line.raw);
+                    classified.line.plain = anon.anonymize(&classified.line.plain);
                 }
             }
             let events = self.collapser.push(classified);
@@ -445,6 +476,7 @@ impl Pipeline {
             if self.anonymize {
                 if let Some(anon) = self.anonymizer.as_mut() {
                     classified.line.raw = anon.anonymize(&classified.line.raw);
+                    classified.line.plain = anon.anonymize(&classified.line.plain);
                 }
             }
 
@@ -540,6 +572,13 @@ impl Pipeline {
             }
             if let Event::Summary(summary) = &mut event {
                 self.budget.apply_to_summary(summary);
+            }
+
+            // The viewer keeps exactly what a normal run would have shown: the
+            // capture sits after the budget gate, so a suppressed line is
+            // suppressed here too and the summary still accounts for it.
+            if let Some(capture) = self.capture.as_mut() {
+                capture.push(event.clone());
             }
 
             // Forwarding ships exactly what was admitted, and it continues even
