@@ -140,7 +140,11 @@ pub(crate) fn run(config: &Config, watch: &WatchConfig) -> Result<i32> {
     while !stopping(&stop, &terminated) {
         match rx.recv_timeout(watch.poll) {
             Ok(chunk) => process(&chunk, &mut pipeline, &mut tees, &mut indexes)?,
-            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Timeout) => {
+                // No input, but time passed: the anomaly clock (and its
+                // silence detection) still needs to see it.
+                pipeline.tick().context("checking for anomalies")?;
+            }
             Err(RecvTimeoutError::Disconnected) => break,
         }
     }

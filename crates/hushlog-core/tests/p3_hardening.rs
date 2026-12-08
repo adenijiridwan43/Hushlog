@@ -70,7 +70,10 @@ fn run(ordering: &[Classified]) -> (BTreeSet<u64>, Summary) {
                 Event::Folded { sample, .. } => {
                     survived.insert(sample.line.no);
                 }
-                Event::BlockStart(_) | Event::BlockEnd(_) | Event::Summary(_) => {}
+                Event::BlockStart(_)
+                | Event::BlockEnd(_)
+                | Event::Anomaly(_)
+                | Event::Summary(_) => {}
             }
         }
     }
@@ -259,7 +262,10 @@ fn out_of_order_fixture_keeps_every_error() {
                 Event::Folded { sample, .. } => {
                     survived.insert(sample.line.no);
                 }
-                Event::BlockStart(_) | Event::BlockEnd(_) | Event::Summary(_) => {}
+                Event::BlockStart(_)
+                | Event::BlockEnd(_)
+                | Event::Anomaly(_)
+                | Event::Summary(_) => {}
             }
         }
     }

@@ -23,6 +23,8 @@ use hushlog_render::Format;
 
 use anyhow::{Context as _, Result, bail};
 
+use crate::anomaly::AnomalyConfig;
+
 /// Which of the four run shapes the arguments asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -61,6 +63,8 @@ pub(crate) struct WatchConfig {
     pub(crate) poll: std::time::Duration,
     /// One verbatim log per source, for runs with more than one source.
     pub(crate) tee_dir: Option<PathBuf>,
+    /// Emit anomaly signals (error-rate spikes and silence) as they are found.
+    pub(crate) anomaly: Option<AnomalyConfig>,
 }
 
 /// Everything a run needs, after parsing and after every "this combination does
@@ -287,6 +291,39 @@ pub(crate) struct Watching {
     /// more than one source)
     #[arg(long = "tee-dir", value_name = "DIR", conflicts_with = "tee")]
     pub(crate) tee_dir: Option<PathBuf>,
+
+    /// Emit anomaly signals: error-rate spikes over a 60s baseline and
+    /// silences longer than 2 minutes, as additive records (never a lost line)
+    #[arg(long)]
+    pub(crate) anomaly: bool,
+
+    /// Seconds per anomaly counting window (needs --anomaly)
+    #[arg(
+        long = "anomaly-window",
+        value_name = "SECS",
+        default_value_t = 60,
+        requires = "anomaly"
+    )]
+    pub(crate) anomaly_window: u64,
+
+    /// How many standard deviations above the baseline mean counts as a spike
+    /// (needs --anomaly)
+    #[arg(
+        long = "anomaly-sigma",
+        value_name = "F",
+        default_value_t = 2.0,
+        requires = "anomaly"
+    )]
+    pub(crate) anomaly_sigma: f64,
+
+    /// Seconds without a line before silence is reported (needs --anomaly)
+    #[arg(
+        long = "anomaly-silence",
+        value_name = "SECS",
+        default_value_t = 120,
+        requires = "anomaly"
+    )]
+    pub(crate) anomaly_silence: u64,
 }
 
 /// `--mcp`: serve the Model Context Protocol over stdin/stdout.
@@ -311,7 +348,8 @@ pub(crate) struct Serving {
             "raw",
             "max_tokens",
             "query",
-            "no_summary"
+            "no_summary",
+            "anomaly"
         ]
     )]
     pub(crate) mcp: bool,
@@ -445,6 +483,9 @@ impl Cli {
             if self.watching.poll_interval != 250 {
                 bail!("--poll-interval needs --watch or --journald");
             }
+            if self.watching.anomaly {
+                bail!("--anomaly needs --watch or --journald: it judges a stream over time");
+            }
             return Ok(None);
         }
         if self.watching.journald && !cfg!(target_os = "linux") {
@@ -468,6 +509,26 @@ impl Cli {
         if self.watching.poll_interval == 0 {
             bail!("--poll-interval must be at least 1 ms");
         }
+        let anomaly = self.watching.anomaly.then(|| {
+            let defaults = AnomalyConfig::default();
+            AnomalyConfig {
+                window: std::time::Duration::from_secs(self.watching.anomaly_window),
+                sigma: self.watching.anomaly_sigma,
+                silence: std::time::Duration::from_secs(self.watching.anomaly_silence),
+                ..defaults
+            }
+        });
+        if let Some(config) = &anomaly {
+            if config.window.is_zero() {
+                bail!("--anomaly-window must be at least 1 second");
+            }
+            if config.silence.is_zero() {
+                bail!("--anomaly-silence must be at least 1 second");
+            }
+            if !config.sigma.is_finite() || config.sigma <= 0.0 {
+                bail!("--anomaly-sigma must be a positive number");
+            }
+        }
         Ok(Some(WatchConfig {
             paths: self.watching.watch.clone(),
             journald: self.watching.journald,
@@ -475,6 +536,7 @@ impl Cli {
             from_start: self.watching.from_start,
             poll: std::time::Duration::from_millis(self.watching.poll_interval),
             tee_dir: self.watching.tee_dir.clone(),
+            anomaly,
         }))
     }
 }
@@ -708,12 +770,76 @@ mod tests {
     }
 
     #[test]
+    fn anomaly_needs_a_watch_run() {
+        let err = Cli::try_parse_from(["hushlog", "--anomaly"])
+            .unwrap()
+            .config()
+            .expect_err("--anomaly judges a stream over time")
+            .to_string();
+        assert!(err.contains("--watch"), "{err}");
+    }
+
+    #[test]
+    fn anomaly_resolves_into_the_watch_config() {
+        let config = Cli::try_parse_from(["hushlog", "--watch", "app.log", "--anomaly"])
+            .unwrap()
+            .config()
+            .unwrap();
+        let anomaly = config
+            .watch
+            .expect("a watch config")
+            .anomaly
+            .expect("--anomaly resolves thresholds");
+        assert_eq!(anomaly.window, std::time::Duration::from_secs(60));
+        assert_eq!(anomaly.sigma, 2.0);
+        assert_eq!(anomaly.silence, std::time::Duration::from_secs(120));
+    }
+
+    #[test]
+    fn anomaly_thresholds_are_tunable_and_validated() {
+        let config = Cli::try_parse_from([
+            "hushlog",
+            "--watch",
+            "app.log",
+            "--anomaly",
+            "--anomaly-window",
+            "5",
+            "--anomaly-sigma",
+            "3",
+            "--anomaly-silence",
+            "30",
+        ])
+        .unwrap()
+        .config()
+        .unwrap();
+        let anomaly = config.watch.expect("a watch config").anomaly.expect("on");
+        assert_eq!(anomaly.window, std::time::Duration::from_secs(5));
+        assert_eq!(anomaly.sigma, 3.0);
+        assert_eq!(anomaly.silence, std::time::Duration::from_secs(30));
+
+        let zero = Cli::try_parse_from([
+            "hushlog",
+            "--watch",
+            "app.log",
+            "--anomaly",
+            "--anomaly-window",
+            "0",
+        ])
+        .unwrap()
+        .config()
+        .expect_err("a zero window cannot mean anything")
+        .to_string();
+        assert!(zero.contains("--anomaly-window"), "{zero}");
+    }
+
+    #[test]
     fn mcp_cannot_be_combined_with_flags_a_tool_run_decides() {
         for extra in [
             &["--tee", "x.log"][..],
             &["--max-tokens", "10"][..],
             &["--query", "level == error"][..],
             &["--raw"][..],
+            &["--anomaly"][..],
         ] {
             let mut argv = vec!["hushlog", "--mcp"];
             argv.extend(extra);

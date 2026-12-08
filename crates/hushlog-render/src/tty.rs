@@ -193,6 +193,14 @@ impl Renderer for TtyRenderer {
             // events, already coloured by level. A marker here would be the
             // only thing on the terminal that is not from the log.
             Event::BlockStart(_) | Event::BlockEnd(_) => Ok(()),
+            Event::Anomaly(anomaly) => {
+                self.settle_live()?;
+                let painted = self.wrap(
+                    &format!("[hushlog] anomaly: {anomaly}"),
+                    Style::new().yellow().bold(),
+                );
+                self.sink.line(&painted)
+            }
             Event::Summary(summary) => {
                 self.settle_live()?;
                 self.sink.line("")?;

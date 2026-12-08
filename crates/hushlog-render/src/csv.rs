@@ -108,54 +108,68 @@ impl Renderer for CsvRenderer {
                 raw: "",
                 plain: "",
             }),
-            Event::Summary(summary) => {
-                self.emit_row(&CsvRow {
-                    typ: "summary",
-                    no: "",
-                    stream: "",
-                    level: "",
-                    rule_id: "",
-                    count: "",
-                    detail: &format!(
-                        "lines_in={} lines_out={} errors={} groups={} lines_folded={} lines_suppressed={} tee_path={:?}",
-                        summary.lines_in,
-                        summary.lines_out,
-                        summary.errors,
-                        summary.groups,
-                        summary.lines_folded,
-                        summary.lines_suppressed,
-                        summary.tee_path
-                    ),
-                    raw: "",
-                    plain: "",
-                })?;
-                if let Some(max) = summary.max_tokens {
-                    self.emit_row(&CsvRow {
-                        typ: "budget_summary",
-                        no: "",
-                        stream: "",
-                        level: "",
-                        rule_id: "",
-                        count: "",
-                        detail: &format!(
-                            "max_tokens={} token_estimate={} tokens_suppressed={} lines_suppressed={} tee_path={:?}",
-                            max,
-                            summary.token_estimate,
-                            summary.tokens_suppressed,
-                            summary.lines_suppressed,
-                            summary.tee_path
-                        ),
-                        raw: "",
-                        plain: "",
-                    })?;
-                }
-                Ok(())
-            }
+            Event::Anomaly(anomaly) => self.emit_row(&CsvRow {
+                typ: "anomaly",
+                no: "",
+                stream: "",
+                level: anomaly_level(anomaly.kind),
+                rule_id: "",
+                count: &anomaly.count.to_string(),
+                detail: &anomaly.to_string(),
+                raw: "",
+                plain: "",
+            }),
+            Event::Summary(summary) => self.summary_rows(summary),
         }
     }
 }
 
 impl CsvRenderer {
+    /// The `summary` row, plus `budget_summary` when a budget was requested.
+    fn summary_rows(&mut self, summary: &hushlog_core::Summary) -> io::Result<()> {
+        self.emit_row(&CsvRow {
+            typ: "summary",
+            no: "",
+            stream: "",
+            level: "",
+            rule_id: "",
+            count: "",
+            detail: &format!(
+                "lines_in={} lines_out={} errors={} groups={} lines_folded={} lines_suppressed={} tee_path={:?}",
+                summary.lines_in,
+                summary.lines_out,
+                summary.errors,
+                summary.groups,
+                summary.lines_folded,
+                summary.lines_suppressed,
+                summary.tee_path
+            ),
+            raw: "",
+            plain: "",
+        })?;
+        if let Some(max) = summary.max_tokens {
+            self.emit_row(&CsvRow {
+                typ: "budget_summary",
+                no: "",
+                stream: "",
+                level: "",
+                rule_id: "",
+                count: "",
+                detail: &format!(
+                    "max_tokens={} token_estimate={} tokens_suppressed={} lines_suppressed={} tee_path={:?}",
+                    max,
+                    summary.token_estimate,
+                    summary.tokens_suppressed,
+                    summary.lines_suppressed,
+                    summary.tee_path
+                ),
+                raw: "",
+                plain: "",
+            })?;
+        }
+        Ok(())
+    }
+
     fn emit_row(&mut self, row: &CsvRow<'_>) -> io::Result<()> {
         let fields = [
             csv_field(row.typ),
@@ -194,6 +208,15 @@ const fn level_name(level: hushlog_core::Level) -> &'static str {
         hushlog_core::Level::Info => "info",
         hushlog_core::Level::Progress => "progress",
         hushlog_core::Level::Trace => "trace",
+    }
+}
+
+/// The severity a CSV consumer can sort on. A resumed stream is good news; a
+/// spike or a silence is something to look at.
+const fn anomaly_level(kind: hushlog_core::AnomalyKind) -> &'static str {
+    match kind {
+        hushlog_core::AnomalyKind::ErrorRate | hushlog_core::AnomalyKind::Silence => "warning",
+        hushlog_core::AnomalyKind::Resume => "info",
     }
 }
 

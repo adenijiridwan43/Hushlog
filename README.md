@@ -205,6 +205,10 @@ The `--tee` file is written before redaction and is never anonymised. If you nee
 | `--from-start` | off | In watch mode, read existing files from the beginning. |
 | `--poll-interval <MS>` | `250` | How often watched files are checked. |
 | `--tee-dir <DIR>` | off | One byte-exact log per watched source. |
+| `--anomaly` | off | Watch mode only: report error-rate spikes and silence as additive records. |
+| `--anomaly-window <SECS>` | `60` | Seconds per anomaly counting window. |
+| `--anomaly-sigma <F>` | `2.0` | Standard deviations above the baseline that count as a spike. |
+| `--anomaly-silence <SECS>` | `120` | Seconds without a line before silence is reported. |
 | `--anonymize` | off | Redact sensitive values in the rendered output; the tee file stays untouched. |
 | `--mcp` | off | Serve the Model Context Protocol over stdin/stdout. |
 | `--allow <DIR>` | `.` | Directory the MCP server may read; repeatable. |
@@ -223,6 +227,33 @@ lines, a `budget_summary` record (JSON) or line (all other formats) reports the
 cap, estimate and suppressed token count, and `--tee` holds every input byte.
 Add `--tee` whenever you use a budget and you want the suppressed lines back.
 The machine-readable shape is documented in [docs/JSON-CONTRACT.md](docs/JSON-CONTRACT.md).
+
+### Noticing that a live stream changed
+
+`--anomaly` (watch mode only) compares a live stream against its own recent
+past and reports two things:
+
+- **an error-rate spike**: errors are counted in windows (`--anomaly-window`,
+  default 60 seconds); a completed window is reported when its count is at
+  least `--anomaly-sigma` standard deviations above the mean of the previous
+  windows. The baseline needs a few warm-up windows before it reports anything.
+- **silence**: no complete line for `--anomaly-silence` seconds (default 120)
+  is reported once, followed by a resume signal when activity returns.
+
+An anomaly is **additive**. It is a new signal, never a replacement for a line:
+every line that produced it is still emitted, and the end-of-run summary and
+`--tee` are unchanged. With `--format json` it is a record of type `anomaly`
+with a `schema_version` and `sequence` like every other record (see
+[docs/JSON-CONTRACT.md](docs/JSON-CONTRACT.md)); in the human formats it is a
+single `[hushlog] anomaly: ...` line.
+
+```sh
+# Follow a service and tell me when its error rate jumps or it goes quiet
+hushlog --watch app.log --anomaly
+
+# A tighter window for a fast service
+hushlog --watch app.log --anomaly --anomaly-window 10 --anomaly-sigma 3 --anomaly-silence 30
+```
 
 ---
 

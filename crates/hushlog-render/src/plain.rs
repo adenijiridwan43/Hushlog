@@ -64,6 +64,9 @@ impl Renderer for PlainRenderer {
             // inside arrive as `Emit` events -- so printing a marker here would
             // only add text to a transcript that has to stay copy-pasteable.
             Event::BlockStart(_) | Event::BlockEnd(_) => Ok(()),
+            // An anomaly is opt-in (`--anomaly`) and carries no input text, so
+            // it is marked as hushlog's own note. It never replaces a line.
+            Event::Anomaly(anomaly) => self.sink.line(&format!("[hushlog] anomaly: {anomaly}")),
             Event::Summary(summary) => {
                 self.sink.line("")?;
                 self.sink.line(&summary.to_string())?;

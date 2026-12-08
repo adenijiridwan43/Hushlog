@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::io::{self, Write};
 use std::rc::Rc;
 
-use hushlog_core::{Classified, Event, Renderer, RuleId, Stream};
+use hushlog_core::{AnomalyKind, Classified, Event, Renderer, RuleId, Stream};
 use serde::Serialize;
 
 use crate::common::{Sink, level_name};
@@ -130,6 +130,22 @@ struct BudgetSummaryRec<'a> {
     tee_path: Option<&'a str>,
 }
 
+/// A derived signal. This is the additive "anomaly" record type: it carries no
+/// input text and never stands in for one.
+#[derive(Serialize)]
+struct AnomalyRec {
+    schema_version: &'static str,
+    sequence: u64,
+    kind: &'static str,
+    window_secs: f64,
+    count: u64,
+    baseline_mean: f64,
+    baseline_stddev: f64,
+    sigma: f64,
+    gap_secs: f64,
+    message: String,
+}
+
 /// Every record carries a `type`, so a consumer can tell what it is holding
 /// without a schema for the stream as a whole.
 #[derive(Serialize)]
@@ -147,6 +163,7 @@ enum Record<'a> {
         sequence: u64,
         block: u64,
     },
+    Anomaly(AnomalyRec),
     Summary(SummaryRec<'a>),
     BudgetSummary(BudgetSummaryRec<'a>),
 }
@@ -239,6 +256,18 @@ impl Renderer for JsonRenderer {
                 sequence: self.sequence.saturating_add(1),
                 block: *id,
             }),
+            Event::Anomaly(anomaly) => self.write_record(&Record::Anomaly(AnomalyRec {
+                schema_version: SCHEMA_VERSION,
+                sequence: self.sequence.saturating_add(1),
+                kind: anomaly_kind(anomaly.kind),
+                window_secs: anomaly.window_secs,
+                count: anomaly.count,
+                baseline_mean: anomaly.baseline_mean,
+                baseline_stddev: anomaly.baseline_stddev,
+                sigma: anomaly.sigma,
+                gap_secs: anomaly.gap_secs,
+                message: anomaly.to_string(),
+            })),
             Event::Summary(summary) => {
                 self.write_record(&Record::Summary(SummaryRec {
                     schema_version: SCHEMA_VERSION,
@@ -282,5 +311,13 @@ const fn stream_name(stream: Stream) -> &'static str {
     match stream {
         Stream::Stdout => "stdout",
         Stream::Stderr => "stderr",
+    }
+}
+
+const fn anomaly_kind(kind: AnomalyKind) -> &'static str {
+    match kind {
+        AnomalyKind::ErrorRate => "error_rate",
+        AnomalyKind::Silence => "silence",
+        AnomalyKind::Resume => "resume",
     }
 }

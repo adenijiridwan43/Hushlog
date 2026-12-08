@@ -33,7 +33,10 @@ fn survivors(collapser: &mut impl Collapser, input: &[Classified]) -> BTreeSet<u
                 Event::Folded { sample, .. } => {
                     out.insert(sample.line.no);
                 }
-                Event::BlockStart(_) | Event::BlockEnd(_) | Event::Summary(_) => {}
+                Event::BlockStart(_)
+                | Event::BlockEnd(_)
+                | Event::Anomaly(_)
+                | Event::Summary(_) => {}
             }
         }
     };

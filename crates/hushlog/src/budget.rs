@@ -55,7 +55,9 @@ impl Budget {
         let text = match event {
             Event::Emit(c) => &c.line.raw,
             Event::Folded { sample, .. } => &sample.line.raw,
-            Event::BlockStart(_) | Event::BlockEnd(_) | Event::Summary(_) => return true,
+            Event::BlockStart(_) | Event::BlockEnd(_) | Event::Anomaly(_) | Event::Summary(_) => {
+                return true;
+            }
         };
         let tokens = Self::estimate_tokens(text);
         self.token_estimate = self.token_estimate.saturating_add(tokens);

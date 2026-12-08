@@ -66,6 +66,7 @@ impl Renderer for GitlabRenderer {
                 .sink
                 .line(&format!("section_start::name=block {id}[collapsed=true]")),
             Event::BlockEnd(_) => self.sink.line("section_end"),
+            Event::Anomaly(anomaly) => self.sink.line(&format!("[hushlog] anomaly: {anomaly}")),
             Event::Summary(summary) => {
                 self.sink.line("")?;
                 self.sink.line(&summary.to_string())?;

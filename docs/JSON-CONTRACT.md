@@ -8,7 +8,7 @@ Every record has:
 
 | Field | Meaning |
 |---|---|
-| `type` | `emit`, `folded`, `block_start`, `block_end`, `summary` or `budget_summary` |
+| `type` | `emit`, `folded`, `block_start`, `block_end`, `anomaly`, `summary` or `budget_summary` |
 | `schema_version` | `"1"` on every record, including block and summary records |
 | `sequence` | 1-based position in this run's record stream; never repeats |
 
@@ -42,6 +42,28 @@ hex digits. `fold_count` is 1 on `emit` and the group's running count on
 `folded`. The count in an individual `folded` record can be smaller than the
 final total; the end-of-run `summary` is authoritative.
 
+## Anomaly records
+
+`anomaly` exists only in watch mode with `--anomaly`. It is a derived signal
+about the stream, not a line from it, so it carries none of the line fields
+(`no`, `raw`, `plain`, `stream`, `level`): there is nothing here that could
+stand in for a hidden line.
+
+| Field | Meaning |
+|---|---|
+| `kind` | `error_rate`, `silence` or `resume` |
+| `window_secs` | The configured counting window |
+| `count` | Errors in the evaluated window (`0` for silence/resume) |
+| `baseline_mean` | Mean error count of the baseline windows |
+| `baseline_stddev` | Standard deviation of the baseline, floored at 1 |
+| `sigma` | How many deviations above the mean `count` was |
+| `gap_secs` | Length of the silence (`0` for error-rate signals) |
+| `message` | The human-readable sentence, the same text the other formats print |
+
+An anomaly is additive: every input line is still present as its own record,
+and the end-of-run `summary` counts the same lines it always did. A consumer
+that does not know the `anomaly` type can ignore it without losing anything.
+
 ## Block and summary records
 
 `block_start` / `block_end` carry `block` (the block id) plus the common
@@ -72,6 +94,8 @@ the record stream.
 ## Compatibility policy
 
 - A new optional field may be added within v1 without a version bump.
+- A new record `type` is additive: an older consumer that ignores unknown types
+  is unaffected, and no existing record changes. `anomaly` was added this way.
 - A renamed, removed or retyped field requires `schema_version: "2"` and a new
   record shape; v1 records must stay parseable for at least one release.
 - Legacy aliases (`rule_id`, `count`, `fp`, `plain`) are deprecated, not removed,

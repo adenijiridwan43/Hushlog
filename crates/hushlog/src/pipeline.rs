@@ -19,6 +19,7 @@
 //! an error rule from firing.
 
 use std::io;
+use std::time::Instant;
 
 use anyhow::Context as _;
 use hushlog_core::{
@@ -28,6 +29,7 @@ use hushlog_core::{
 use hushlog_render::RuleNames;
 use hushlog_rules::RuleClassifier;
 
+use crate::anomaly::AnomalyDetector;
 use crate::args::{self, Config};
 use crate::budget::Budget;
 use crate::explain::Explainer;
@@ -104,6 +106,9 @@ pub(crate) struct Pipeline {
     /// Stable rule names by `RuleId`, shared with the JSON renderer. Replaced
     /// when format detection reorders the rules.
     rule_names: RuleNames,
+    /// The opt-in `--anomaly` detector. Watch-only, because it needs a clock
+    /// tick even when no input arrives; `None` in every other mode.
+    anomaly: Option<AnomalyDetector>,
 }
 
 impl Pipeline {
@@ -212,6 +217,11 @@ impl Pipeline {
             detection_complete,
             rule_names,
             query,
+            anomaly: config
+                .watch
+                .as_ref()
+                .and_then(|watch| watch.anomaly.as_ref())
+                .map(|cfg| AnomalyDetector::with_config(cfg.clone(), Instant::now())),
         })
     }
 
@@ -265,6 +275,32 @@ impl Pipeline {
     pub(crate) fn flush(&mut self) -> io::Result<()> {
         let events = self.collapser.flush();
         self.render_all(events)?;
+        self.flush_out()
+    }
+
+    /// Let the anomaly clock advance when no input arrived.
+    ///
+    /// Watch mode calls this on every poll timeout, so silence is noticed even
+    /// when the sources are quiet. A no-op without `--anomaly`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the renderer's failure, if any.
+    pub(crate) fn tick(&mut self) -> io::Result<()> {
+        let Some(detector) = self.anomaly.as_mut() else {
+            return Ok(());
+        };
+        let events = detector.on_tick(Instant::now());
+        self.render_all(events)?;
+        // A silence signal is the only output of a quiet run, so it has to
+        // reach the destination now rather than wait for the next input line
+        // that, by definition, may never come.
+        self.flush_out()
+    }
+
+    /// Flush the buffered output, treating a closed reader as the end of the
+    /// stream rather than an error (`hushlog | head`).
+    fn flush_out(&mut self) -> io::Result<()> {
         match self.out.flush() {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {
@@ -355,6 +391,9 @@ impl Pipeline {
             // never suppress an error rule.
             let mut classified = self.classifier.classify(line);
             classified.line.plain = self.normalizer.mask(&classified.line.plain).into_owned();
+            // Anomaly detection observes the classified stream before it is
+            // collapsed: a fold must not hide an error from the error count.
+            self.observe(classified.level)?;
             // Anonymize the rendered text (what the user sees). The tee file
             // is written byte-exact upstream of ingestion and is never
             // anonymized, so `--tee` plus `--anonymize` is safe.
@@ -378,6 +417,7 @@ impl Pipeline {
             // can never suppress an error rule.
             let mut classified = self.classifier.classify(line);
             classified.line.plain = self.normalizer.mask(&classified.line.plain).into_owned();
+            self.observe(classified.level)?;
             if self.anonymize {
                 if let Some(anon) = self.anonymizer.as_mut() {
                     classified.line.raw = anon.anonymize(&classified.line.raw);
@@ -399,6 +439,19 @@ impl Pipeline {
             }
         }
         Ok(())
+    }
+
+    /// Feed one classified line to the anomaly detector, if it is active, and
+    /// render whatever it concluded.
+    ///
+    /// The signal is rendered immediately rather than held: a live run that
+    /// only showed anomalies at shutdown would defeat the point.
+    fn observe(&mut self, level: Level) -> io::Result<()> {
+        let Some(detector) = self.anomaly.as_mut() else {
+            return Ok(());
+        };
+        let events = detector.on_line(Instant::now(), level);
+        self.render_all(events)
     }
 
     /// Hand a batch of events to the explainer and then the renderer.

@@ -33,6 +33,7 @@
 //! `--tee` is one of the four ways a hidden line stays reachable
 //! (`AGENTS.md` section 1).
 
+mod anomaly;
 mod args;
 mod budget;
 mod decompress;

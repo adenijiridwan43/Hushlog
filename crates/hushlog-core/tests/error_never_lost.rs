@@ -94,7 +94,10 @@ fn survivors(input: &[Classified]) -> std::collections::BTreeSet<u64> {
                 Event::Folded { sample, .. } => {
                     out.insert(sample.line.no);
                 }
-                Event::BlockStart(_) | Event::BlockEnd(_) | Event::Summary(_) => {}
+                Event::BlockStart(_)
+                | Event::BlockEnd(_)
+                | Event::Anomaly(_)
+                | Event::Summary(_) => {}
             }
         }
     }

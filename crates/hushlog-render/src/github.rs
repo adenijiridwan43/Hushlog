@@ -65,6 +65,13 @@ impl Renderer for GithubRenderer {
             }
             Event::BlockStart(id) => self.sink.line(&format!("::group::block {id}")),
             Event::BlockEnd(_) => self.sink.line("::endgroup::"),
+            // A workflow command turns the signal into an annotation the job
+            // summary shows, rather than a line that only exists in the log.
+            Event::Anomaly(anomaly) => {
+                let text = format!("[hushlog] anomaly: {anomaly}");
+                self.sink
+                    .line(&format!("::warning::{}", escape_command_data(&text)))
+            }
             Event::Summary(summary) => {
                 self.sink.line("")?;
                 self.sink.line(&summary.to_string())?;

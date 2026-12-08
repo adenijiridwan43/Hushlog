@@ -195,6 +195,61 @@ pub trait Classifier {
     fn classify(&mut self, line: Line) -> Classified;
 }
 
+/// What kind of deviation an [`Anomaly`] reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnomalyKind {
+    /// The error count in a completed window was above the baseline.
+    ErrorRate,
+    /// No complete line arrived for longer than the configured threshold.
+    Silence,
+    /// A line arrived after a silence that had already been reported.
+    Resume,
+}
+
+/// A derived signal about the stream, not a line from it.
+///
+/// An anomaly is additive information: it never replaces, hides or reorders an
+/// input line, and it does not take part in the line accounting in
+/// [`Summary`]. The detector that produces one lives in the binary, because
+/// `hushlog-core` has no clock (`AGENTS.md` section 3.1); this type only carries
+/// the result.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Anomaly {
+    /// Which kind of deviation this is.
+    pub kind: AnomalyKind,
+    /// The counting window that was evaluated, in seconds.
+    pub window_secs: f64,
+    /// Errors counted in that window. Zero for silence and resume signals.
+    pub count: u64,
+    /// Mean error count of the baseline windows.
+    pub baseline_mean: f64,
+    /// Standard deviation of the baseline windows, floored by the detector.
+    pub baseline_stddev: f64,
+    /// How many standard deviations above the mean `count` was. Zero for
+    /// silence and resume signals.
+    pub sigma: f64,
+    /// How long the stream had been silent, in seconds. Zero for an error-rate
+    /// signal.
+    pub gap_secs: f64,
+}
+
+impl std::fmt::Display for Anomaly {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.kind {
+            AnomalyKind::ErrorRate => write!(
+                f,
+                "{} errors in a {:.1}s window: {:.1} sigma above the baseline \
+                 (mean {:.1}, stddev {:.1})",
+                self.count, self.window_secs, self.sigma, self.baseline_mean, self.baseline_stddev,
+            ),
+            AnomalyKind::Silence => write!(f, "no lines for {:.1}s", self.gap_secs),
+            AnomalyKind::Resume => {
+                write!(f, "activity resumed after {:.1}s of silence", self.gap_secs)
+            }
+        }
+    }
+}
+
 /// What the pipeline decided to do with a line or group of lines.
 #[derive(Debug, Clone)]
 pub enum Event {
@@ -224,6 +279,9 @@ pub enum Event {
     BlockStart(u64),
     /// ...and closed.
     BlockEnd(u64),
+    /// A derived signal about the stream: a deviation from the baseline, or a
+    /// silence. It carries no input text, so it cannot hide or replace a line.
+    Anomaly(Anomaly),
     /// End-of-run accounting.
     Summary(Summary),
 }

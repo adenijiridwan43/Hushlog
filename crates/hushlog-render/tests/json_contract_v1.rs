@@ -3,7 +3,7 @@
 
 mod support;
 
-use hushlog_core::Event;
+use hushlog_core::{Anomaly, AnomalyKind, Event};
 use hushlog_render::{Format, RuleNames, renderer_with_names};
 use serde_json::Value;
 use support::{render_with, sample_events, sample_summary};
@@ -139,4 +139,54 @@ fn summary_and_block_records_keep_the_type_envelope() {
 
     assert!(recs.iter().any(|record| record["type"] == "block_start"));
     assert!(recs.iter().any(|record| record["type"] == "block_end"));
+}
+
+#[test]
+fn an_anomaly_is_an_additive_v1_record_with_no_input_text() {
+    let anomaly = Anomaly {
+        kind: AnomalyKind::ErrorRate,
+        window_secs: 60.0,
+        count: 9,
+        baseline_mean: 1.0,
+        baseline_stddev: 2.0,
+        sigma: 4.0,
+        gap_secs: 0.0,
+    };
+    let events = [
+        Event::Anomaly(anomaly),
+        Event::Anomaly(Anomaly {
+            kind: AnomalyKind::Silence,
+            gap_secs: 121.5,
+            ..anomaly
+        }),
+        Event::Summary(sample_summary()),
+    ];
+    let out = render_with(
+        |sink| renderer_with_names(Format::Json, sink, names()),
+        &events,
+    );
+    let recs = records(&out);
+
+    let rate = &recs[0];
+    assert_eq!(rate["type"], "anomaly");
+    assert_eq!(rate["schema_version"], "1");
+    assert_eq!(rate["sequence"], 1);
+    assert_eq!(rate["kind"], "error_rate");
+    assert_eq!(rate["count"], 9);
+    assert_eq!(rate["window_secs"], 60.0);
+    assert_eq!(rate["baseline_mean"], 1.0);
+    assert_eq!(rate["baseline_stddev"], 2.0);
+    assert_eq!(rate["sigma"], 4.0);
+    assert_eq!(rate["gap_secs"], 0.0);
+    assert!(rate["message"].as_str().is_some_and(|m| !m.is_empty()));
+    // An anomaly carries no line of its own: there is nothing to confuse with
+    // input text or to stand in for a line that was hidden.
+    assert!(rate.get("raw").is_none(), "{rate}");
+    assert!(rate.get("message").is_some() && rate.get("no").is_none());
+
+    assert_eq!(recs[1]["kind"], "silence");
+    assert_eq!(recs[1]["gap_secs"], 121.5);
+
+    // The stream still ends with the ordinary accounting record.
+    assert_eq!(recs[2]["type"], "summary");
 }

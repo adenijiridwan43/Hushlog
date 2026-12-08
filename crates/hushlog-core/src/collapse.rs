@@ -946,6 +946,7 @@ mod tests {
                 Event::BlockEnd(_) => "end",
                 Event::Summary(_) => "summary",
                 Event::Folded { .. } => "folded",
+                Event::Anomaly(_) => "anomaly",
             })
             .collect();
         assert_eq!(kinds.len(), PANIC.len() + 3, "{events:?}");

@@ -61,6 +61,7 @@ impl Explainer {
             } => self.folded(*fp, *count, sample, classifier, normalizer),
             Event::BlockStart(fp) => writeln!(self.err, "[hushlog] block {fp:#018x} start"),
             Event::BlockEnd(fp) => writeln!(self.err, "[hushlog] block {fp:#018x} end"),
+            Event::Anomaly(a) => writeln!(self.err, "[hushlog] anomaly: {a}"),
             Event::Summary(s) => self.summary(s),
         }
     }
