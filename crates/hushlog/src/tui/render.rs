@@ -34,13 +34,28 @@ fn draw_header(frame: &mut Frame, area: Rect, viewer: &Viewer, sources: &str) {
         Span::raw(format!("· {} lines · ", counts.lines_in)),
     ];
     if counts.errors > 0 {
+        let noun = if counts.errors == 1 {
+            "error"
+        } else {
+            "errors"
+        };
         spans.push(Span::styled(
-            format!("{} errors · ", counts.errors),
+            format!("{} {noun} · ", counts.errors),
             Style::new().fg(Color::Red).add_modifier(Modifier::BOLD),
         ));
     }
+    let folded_noun = if counts.lines_folded == 1 {
+        "line"
+    } else {
+        "lines"
+    };
+    let group_noun = if counts.groups == 1 {
+        "group"
+    } else {
+        "groups"
+    };
     spans.push(Span::raw(format!(
-        "{} folded in {} groups · {} shown",
+        "{} {folded_noun} folded in {} {group_noun} · {} shown",
         counts.lines_folded, counts.groups, counts.lines_out
     )));
     if counts.lines_suppressed > 0 {
@@ -211,8 +226,8 @@ mod tests {
         assert!(header.contains("hushlog tui"), "{header}");
         assert!(header.contains("app.log"), "{header}");
         assert!(header.contains("2 lines"), "{header}");
-        assert!(header.contains("1 errors"), "{header}");
-        assert!(header.contains("1 folded in 1 groups"), "{header}");
+        assert!(header.contains("1 error"), "{header}");
+        assert!(header.contains("1 line folded in 1 group"), "{header}");
     }
 
     #[test]

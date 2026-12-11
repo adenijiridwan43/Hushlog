@@ -1,3 +1,7 @@
+---
+description: Learn what Hushlog is, what problem it solves, and how it makes noisy logs readable without losing evidence.
+---
+
 # What is Hushlog
 
 When a build fails, the log is usually there. The problem is that the useful line is buried under hundreds of lines that look urgent but are not. A retry loop prints the same warning again and again. Progress bars redraw. Installers repeat deprecations. By the time you find the real error, you no longer trust the log enough to share it.
@@ -71,6 +75,6 @@ Hushlog is useful when you need to read logs, but the logs are getting in your w
 
 ## Where to go next
 
-If you want to see Hushlog work now, continue to [Quickstart](QUICKSTART.md).
+If you want to see Hushlog work now, continue to [Quickstart](quickstart.md).
 
-If you want the command details, go to [CLI Reference](CLI-REFERENCE.md). For the machine-readable JSON shape, see [JSON Contract](JSON-CONTRACT.md).
+If you want the command details, go to [CLI Reference](cli-reference.md). For the machine-readable JSON shape, see [JSON Contract](json-contract.md).
