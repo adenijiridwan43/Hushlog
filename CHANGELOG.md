@@ -60,6 +60,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Real GitHub Actions errors are now classified as errors: cargo-deny's
   `error[unmaintained]` and the runner's `##[error]` annotation. They had always
   survived filtering; now the classification matches the text.
+- `--pty` is built on `portable-pty` 0.9.0, which replaces the unmaintained
+  `serial` crate with the maintained `serial2` (RUSTSEC-2017-0008). The upgrade
+  is taken with one change: `PSUEDOCONSOLE_INHERIT_CURSOR` is removed from the
+  Windows `CreatePseudoConsole` flags in a vendored copy, because that flag
+  hangs a headless `--pty` run. The same upgrade moves `nix` to 0.28 and drops
+  both the vendored `nix` patch and `pin-utils` (RUSTSEC-2026-0441). Behaviour
+  is unchanged on every platform.
 
 ### Fixed
 

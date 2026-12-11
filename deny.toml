@@ -8,15 +8,24 @@ all-features = true
 version = 2
 yanked = "deny"
 
-# No ignored advisories. `serial` (RUSTSEC-2017-0008, unmaintained, transitive
-# via portable-pty for opt-in --pty only) was previously ignored here, but
-# cargo-deny no longer reports it against the current advisory DB / tree, so the
-# ignore became stale and caused an advisory-not-detected warning.
+# No ignored advisories.
 #
-# The portable-pty 0.9 upgrade is still rejected: it adds
-# PSUEDOCONSOLE_INHERIT_CURSOR to CreatePseudoConsole on Windows, which hangs in
-# headless sessions (see crates/hushlog/tests/pty_mode.rs smoke test). Revisit
-# when portable-pty ships a Windows-safe release; then `serial` can be replaced.
+# `serial` (RUSTSEC-2017-0008, unmaintained, transitive via portable-pty for the
+# opt-in --pty mode) used to be the one entry here. It is gone from the tree now:
+# portable-pty 0.9.0 replaced `serial` with the maintained `serial2`, and that
+# upgrade is taken with a single change -- PSUEDOCONSOLE_INHERIT_CURSOR removed
+# from the Windows CreatePseudoConsole flags, because it hangs a headless `--pty`
+# run. The patch lives in vendor/portable-pty (see its PATCH-README.md); the
+# regression it guards is windows_pty_smoke_exits_within_the_deadline in
+# crates/hushlog/tests/pty_mode.rs. The same upgrade moves `nix` 0.25 to 0.28,
+# whose empty `default` feature list also removes the old vendored `nix` patch
+# and `pin-utils` (RUSTSEC-2026-0441).
+#
+# `paste` (RUSTSEC-2024-0436, unmaintained) is still reported: ratatui 0.29
+# depends on it, and the ratatui release that drops it (0.30) requires Rust
+# 1.88, above this workspace's MSRV of 1.85. That is a separate decision --
+# revisit when the MSRV moves, or when a 0.29.x without `paste` appears. Do not
+# silence it here without recording the reason, as with any ignore entry.
 ignore = []
 
 [licenses]
