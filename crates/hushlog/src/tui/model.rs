@@ -151,13 +151,13 @@ impl Viewer {
                 } else {
                     self.folds.get(&fp).copied()
                 };
-                if let Some(index) = existing {
-                    if let Some(Row::Fold(fold)) = self.rows.get_mut(index) {
-                        // The event's count is the group's running total, so
-                        // the last one wins; nothing is accumulated twice.
-                        fold.count = count;
-                        return;
-                    }
+                if let Some(index) = existing
+                    && let Some(Row::Fold(fold)) = self.rows.get_mut(index)
+                {
+                    // The event's count is the group's running total, so
+                    // the last one wins; nothing is accumulated twice.
+                    fold.count = count;
+                    return;
                 }
                 let index = self.rows.len();
                 self.push_row(Row::Fold(FoldView {
