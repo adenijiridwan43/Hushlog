@@ -8,63 +8,16 @@ all-features = true
 version = 2
 yanked = "deny"
 
-# One entry remains. Neither is a vulnerability: it is an *unmaintained*
-# advisory, which cargo-deny reports alongside real CVEs and counts toward a
-# non-zero exit.
+# No ignored advisories. `serial` (RUSTSEC-2017-0008, unmaintained, transitive
+# via portable-pty for opt-in --pty only) was previously ignored here, but
+# cargo-deny no longer reports it against the current advisory DB / tree, so the
+# ignore became stale and caused an advisory-not-detected warning.
 #
-# `serial` is unmaintained since 2017 (RUSTSEC-2017-0008) and there is no safe
-# upgrade. It is pulled in transitively by portable-pty, which hushlog uses only
-# for the opt-in `--pty` flag. With `--pty` off -- the default, per AGENTS.md
-# section 8 -- the code path is unreachable and the crate is never invoked.
-#
-# `pin-utils` is gone from the tree (RUSTSEC-2026-0441). It reached us through
-# portable-pty 0.8 -> nix 0.25, whose `default` feature list enables the
-# optional `pin-utils` dependency; see the Windows note below for why the
-# portable-pty 0.9 upgrade that also drops it was rejected. On 2026-11-19 the
-# vendored-`nix` patch in vendor/nix was taken: it deletes `"aio"` from `nix`
-# 0.25.1's `default` feature list, and `aio = ["pin-utils"]` then never turns
-# the optional dep on. Nothing in this project enables `aio`, and hushlog never
-# calls `nix`'s AIO wrappers, so removing the feature removed dead code rather
-# than functionality.
-#
-# WHICH WAY OUT: vendoring `nix` (option B). When the advisory still existed,
-# the alternative was the portable-pty 0.9 upgrade (option A) -- measured, and
-# rejected because it breaks Windows (below). The vendored patch is the third
-# way: it removes the advisory without the trade-off.
-#
-# WHY THE UPGRADE IS STILL REJECTED. portable-pty 0.9.0 adds
-# PSUEDOCONSOLE_INHERIT_CURSOR to the flags passed to CreatePseudoConsole.
-# That flag makes the pseudoconsole inherit the cursor position from the parent
-# console -- and on a machine with no interactive console to inherit from, the
-# call blocks forever. The symptom is a hung `--pty` run that produces no output
-# at all, and two integration tests that hang for over a thousand seconds
-# before failing.
-#
-# This was isolated to the flag by building portable-pty 0.9.0 from source with
-# that one flag removed and nothing else changed: the PTY run then completes
-# normally. Upstream main still carries the flag (commit 9d834586, "add
-# PSUEDOCONSOLE_INHERIT_CURSOR as a flag", February 2024), and 0.9.0 is the
-# newest published version -- so there is no upstream release to take instead.
-#
-# A broken opt-in feature on Windows is a worse outcome than the
-# unmaintained-crate situation we had before 2026-11-19. AGENTS.md section 8
-# makes Windows a first-class target, and `--pty` is a shipped feature.
-#
-# WHAT GUARDS THIS CLASS OF REGRESSION NOW. The external review that motivated
-# the patch asked for: a headless Windows PTY smoke test with a hard timeout
-# ("a no-output hang can quietly consume CI time"). That was added:
-# `windows_pty_smoke_exits_within_the_deadline` in
-# crates/hushlog/tests/pty_mode.rs (2026-11-18) trips a 15-second deadline on
-# `hushlog --pty -- cmd /c "echo smoke-marker"` in a headless Windows session,
-# so a reopening of the door fails CI fast instead of absorbing runner time.
-#
-# REVISIT WHEN: portable-pty publishes a release without the flag (or upstream
-# confirms it is safe without an interactive console). At that point upgrade:
-# drop the vendored patch, replace `serial` with `serial2`, and run
-# `cargo deny check advisories` expecting it to pass with NO entries.
-ignore = [
-    { id = "RUSTSEC-2017-0008", reason = "unmaintained, transitive via portable-pty, only reachable behind opt-in --pty" },
-]
+# The portable-pty 0.9 upgrade is still rejected: it adds
+# PSUEDOCONSOLE_INHERIT_CURSOR to CreatePseudoConsole on Windows, which hangs in
+# headless sessions (see crates/hushlog/tests/pty_mode.rs smoke test). Revisit
+# when portable-pty ships a Windows-safe release; then `serial` can be replaced.
+ignore = []
 
 [licenses]
 version = 2
@@ -79,6 +32,12 @@ allow = [
     # a copyleft licence and places no obligation on users of the binary.
     # Reviewed and accepted rather than tolerated by accident.
     "BSL-1.0",
+    # Transitive via ureq/rustls (HTTPS forwarders): OSI-approved permissive.
+    "ISC",
+    "BSD-3-Clause",
+    "Zlib",
+    # webpki-roots data package (Mozilla CA roots), pulled by ureq/rustls.
+    "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.8
 
