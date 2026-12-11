@@ -4,7 +4,7 @@
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](#licence)
 [![crates.io](https://img.shields.io/crates/v/hushlog.svg)](https://crates.io/crates/hushlog)
 [![docs.rs](https://img.shields.io/docsrs/hushlog)](https://docs.rs/hushlog)
-[![rust](https://img.shields.io/badge/rust-1.85%2B-blue.svg)](https://www.rust-lang.org)
+[![rust](https://img.shields.io/badge/rust-1.88%2B-blue.svg)](https://www.rust-lang.org)
 [![release](https://img.shields.io/github/v/release/adenijiridwan43/Hushlog?include_prereleases&label=release)](https://github.com/adenijiridwan43/Hushlog/releases)
 
 **Logs are fine in small doses number. At three in the morning, a thousand near-identical warnings are not.** hushlog turns a noisy stream into something a person can read — while keeping a complete copy of everything it hides.

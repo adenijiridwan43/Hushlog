@@ -5,7 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0-alpha.3"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 license = "Apache-2.0"
 description = "Smart noise filter for terminal and CI logs"
 readme = "README.md"
@@ -61,11 +61,13 @@ signal-hook = "0.3"
 # in. `default-features = false` keeps out the response-gzip decoder hushlog
 # never reads.
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
-# The interactive viewer. 0.29 is the newest release whose MSRV (1.74) is
-# below the workspace's 1.85; 0.30 requires 1.88. Default features bring the
-# crossterm backend, which is also re-exported, so hushlog never pins a
-# crossterm version of its own that could drift from ratatui's.
-ratatui = "0.29"
+# The interactive viewer. 0.30 split the crate into ratatui-core/-widgets and
+# dropped the unmaintained `paste` (RUSTSEC-2024-0436); its `lru` also moves
+# past the two unsound 0.12 advisories. That needs Rust 1.88, which is why the
+# workspace MSRV moved with it. Default features bring the crossterm backend,
+# which is also re-exported, so hushlog never pins a crossterm version of its
+# own that could drift from ratatui's.
+ratatui = "0.30"
 
 [profile.release]
 lto = "thin"

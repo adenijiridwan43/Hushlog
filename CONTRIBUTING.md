@@ -19,7 +19,7 @@ cargo build
 cargo test --workspace
 ```
 
-Rust 1.85 or newer (edition 2024).
+Rust 1.88 or newer (edition 2024).
 
 ## The workflow we use
 

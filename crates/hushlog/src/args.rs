@@ -657,12 +657,12 @@ impl Cli {
             ("--otlp", &self.watching.otlp),
             ("--webhook", &self.watching.webhook),
         ] {
-            if let Some(url) = url {
-                if !(url.starts_with("http://") || url.starts_with("https://")) {
-                    // Do not echo the URL: it may carry credentials in its
-                    // userinfo, and an error can end up in a log.
-                    bail!("{flag} needs an http:// or https:// URL");
-                }
+            if let Some(url) = url
+                && !(url.starts_with("http://") || url.starts_with("https://"))
+            {
+                // Do not echo the URL: it may carry credentials in its
+                // userinfo, and an error can end up in a log.
+                bail!("{flag} needs an http:// or https:// URL");
             }
         }
         let mut headers = Vec::with_capacity(self.watching.forward_header.len());
