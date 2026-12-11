@@ -49,7 +49,11 @@ anstream = "0.6"
 owo-colors = "4"
 is-terminal = "0.4"
 crossbeam-channel = "0.5"
-portable-pty = "0.8"
+# The opt-in PTY. 0.8.1 and older pulled in `serial` (unmaintained,
+# RUSTSEC-2017-0008); 0.9.0 uses `serial2` instead. The Windows flag that used
+# to make 0.9.0 hang in a headless session is removed in the vendored copy --
+# see vendor/portable-pty/PATCH-README.md and the [patch.crates-io] entry.
+portable-pty = "0.9"
 glob = "0.3"
 signal-hook = "0.3"
 # Blocking HTTP with rustls, for `--loki`/`--otlp`/`--webhook` forwarding. A
@@ -99,6 +103,7 @@ install-updater = false
 [workspace.metadata.dist.dependencies]
 
 [patch.crates-io]
-# Vendored `nix` 0.25.1 (see vendor/nix/PATCH-README.md): hushlog patch -
-# delete `"aio"` from `default`; it pulled in the unmaintained `pin-utils`.
-nix = { path = "vendor/nix" }
+# Vendored `portable-pty` 0.9.0 (see vendor/portable-pty/PATCH-README.md):
+# hushlog patch - drop PSUEDOCONSOLE_INHERIT_CURSOR from the Windows
+# CreatePseudoConsole flags, which hangs a headless `--pty` run.
+portable-pty = { path = "vendor/portable-pty" }
