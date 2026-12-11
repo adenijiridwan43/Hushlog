@@ -54,3 +54,8 @@ Thumbs.db
 
 # OpenChamber local screenshots and session data.
 .openchamber/
+# Local-only docs drafts
+docs/AGENT-INTERFACE.md
+
+site/
+

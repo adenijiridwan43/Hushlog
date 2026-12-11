@@ -1,0 +1,72 @@
+site_name: Hushlog
+site_description: Smart noise filter for terminal and CI logs — lossless by default.
+site_url: https://adenijiridwan43.github.io/Hushlog/
+repo_url: https://github.com/adenijiridwan43/Hushlog
+repo_name: adenijiridwan43/Hushlog
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  language: en
+  palette:
+    - scheme: default
+      primary: custom
+      accent: cyan
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - scheme: slate
+      primary: custom
+      accent: cyan
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  font:
+    text: Inter
+    code: JetBrains Mono
+  features:
+    - navigation.sections
+    - navigation.expand
+    - navigation.top
+    - navigation.footer
+    - content.code.copy
+    - content.action.edit
+    - toc.follow
+    - search.suggest
+    - search.highlight
+  icon:
+    logo: material/filter-variant
+    repo: fontawesome/brands/github
+
+nav:
+  - Home: index.md
+  - What is Hushlog: WHAT-IS-HUSHLOG.md
+  - Quickstart: QUICKSTART.md
+  - CLI Reference: CLI-REFERENCE.md
+  - JSON Contract: JSON-CONTRACT.md
+  - Capturing Logs: CAPTURING-LOGS.md
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.tabbed:
+      alternate_style: true
+  - tables
+  - toc:
+      permalink: true
+  - attr_list
+  - def_list
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/adenijiridwan43/Hushlog
+
+extra_css:
+  - stylesheets/extra.css
+
+copyright: Copyright &copy; 2026 Hushlog contributors
