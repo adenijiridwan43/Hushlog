@@ -1,6 +1,6 @@
 site_name: Hushlog
-site_description: Smart noise filter for terminal and CI logs — lossless by default.
-site_url: https://adenijiridwan43.github.io/Hushlog/
+site_description: Smart noise filter for terminal and CI logs - lossless by default.
+site_url: https://adenijiridwan43.github.io/hushlog/
 repo_url: https://github.com/adenijiridwan43/Hushlog
 repo_name: adenijiridwan43/Hushlog
 edit_uri: edit/main/docs/
@@ -40,11 +40,13 @@ theme:
 
 nav:
   - Home: index.md
-  - What is Hushlog: WHAT-IS-HUSHLOG.md
-  - Quickstart: QUICKSTART.md
-  - CLI Reference: CLI-REFERENCE.md
-  - JSON Contract: JSON-CONTRACT.md
-  - Capturing Logs: CAPTURING-LOGS.md
+  - What is Hushlog: what-is-hushlog.md
+  - Install: install.md
+  - Quickstart: quickstart.md
+  - CLI reference: cli-reference.md
+  - JSON contract: json-contract.md
+  - For contributors:
+      - Capturing logs: capturing-logs.md
 
 markdown_extensions:
   - admonition
@@ -55,10 +57,14 @@ markdown_extensions:
   - pymdownx.inlinehilite
   - pymdownx.tabbed:
       alternate_style: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
   - tables
   - toc:
       permalink: true
   - attr_list
+  - md_in_html
   - def_list
 
 extra:

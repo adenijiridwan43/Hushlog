@@ -1,8 +1,12 @@
+---
+description: Run Hushlog for the first time, see repeated log lines fold, and confirm the full log is still recoverable.
+---
+
 # Quickstart
 
 If you have ever watched the same warning scroll past until the real error disappeared above it, this is the fastest way to see what Hushlog changes.
 
-In this quickstart, you will run a small noisy log through Hushlog. You will see the repeated lines fold into one notice, keep the error visible, and save the full original log to a file.
+In this quickstart, you will run a small noisy log through Hushlog. You will see repeated lines fold into one notice, keep the error visible, and save the full original log to a file.
 
 ## Before you begin
 
@@ -20,21 +24,27 @@ You should see a version number, for example:
 hushlog 0.1.0-alpha.3
 ```
 
-If you have not installed it yet, build it from this repository:
-
-```sh
-cargo build -p hushlog
-```
-
-The binary will be at `target/debug/hushlog` (or `target\debug\hushlog.exe` on Windows).
+If you do not have Hushlog installed yet, follow [Install](install.md), then come back here.
 
 ## 1. Create a small noisy log
 
-In your terminal, run this command:
+=== "Linux / macOS"
 
-```sh
-printf 'error: build failed\nwarning: retrying download\nwarning: retrying download\nwarning: retrying download\ninfo: build finished\n' | hushlog --tee demo.log
-```
+    ```sh
+    printf 'error: build failed\nwarning: retrying download\nwarning: retrying download\nwarning: retrying download\ninfo: build finished\n' | hushlog --tee demo.log
+    ```
+
+=== "Windows PowerShell"
+
+    ```powershell
+    @(
+      'error: build failed'
+      'warning: retrying download'
+      'warning: retrying download'
+      'warning: retrying download'
+      'info: build finished'
+    ) | hushlog --tee demo.log
+    ```
 
 This gives Hushlog five lines: one error, the same warning three times, and one normal info line.
 
@@ -50,7 +60,7 @@ warning: retrying download
   ... 2 similar lines folded
 info: build finished
 
-hushlog: 5 lines -> 3 shown | 1 errors | 1 groups (2 lines folded) | full log: demo.log
+hushlog: 5 lines -> 3 shown | 1 error | 1 group (2 lines folded) | full log: demo.log
 ```
 
 Take a moment to notice three things:
@@ -79,16 +89,16 @@ This is the safety net. The terminal shows the readable view. The tee file keeps
 
 ## What you just learned
 
-You did not configure rules, write a config file, or change your command’s output format. You put Hushlog in the path of the log and got a result you can read and verify.
+You did not configure rules, write a config file, or change your command's output format. You put Hushlog in the path of the log and got a result you can read and verify.
 
 That is the basic Hushlog habit:
 
 - use Hushlog to make noise manageable;
-- keep the error visible;
+- keep errors visible;
 - keep the full log when you need proof.
 
 ## Next steps
 
-- Read [What is Hushlog](WHAT-IS-HUSHLOG.md) for the bigger picture.
-- Use [CLI Reference](CLI-REFERENCE.md) when you need a specific flag or default.
-- See [JSON Contract](JSON-CONTRACT.md) if you want to consume Hushlog output from a script or agent.
+- Read [What is Hushlog](what-is-hushlog.md) for the bigger picture.
+- Use [CLI reference](cli-reference.md) when you need a specific flag or default.
+- See [JSON contract](json-contract.md) if you want to consume Hushlog output from a script or agent.
