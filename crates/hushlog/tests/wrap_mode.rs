@@ -136,7 +136,7 @@ fn a_failing_child_still_produces_its_output_and_its_summary() {
         "a failed run must still show what the child said:\n{stdout}"
     );
     assert!(
-        stdout.contains("lines ->"),
+        (stdout.contains(" line ->") || stdout.contains(" lines ->")),
         "a failed run still gets its accounting:\n{stdout}"
     );
 }
