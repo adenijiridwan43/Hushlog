@@ -451,11 +451,11 @@ impl Pipeline {
             // formats print, and `plain` (aliased as `message` in the JSON
             // contract) is what a machine consumer reads. Anonymizing only one
             // would leak the value through the other.
-            if self.anonymize {
-                if let Some(anon) = self.anonymizer.as_mut() {
-                    classified.line.raw = anon.anonymize(&classified.line.raw);
-                    classified.line.plain = anon.anonymize(&classified.line.plain);
-                }
+            if self.anonymize
+                && let Some(anon) = self.anonymizer.as_mut()
+            {
+                classified.line.raw = anon.anonymize(&classified.line.raw);
+                classified.line.plain = anon.anonymize(&classified.line.plain);
             }
             let events = self.collapser.push(classified);
             self.render_all(events)?;
@@ -473,11 +473,11 @@ impl Pipeline {
             let mut classified = self.classifier.classify(line);
             classified.line.plain = self.normalizer.mask(&classified.line.plain).into_owned();
             self.observe(classified.level)?;
-            if self.anonymize {
-                if let Some(anon) = self.anonymizer.as_mut() {
-                    classified.line.raw = anon.anonymize(&classified.line.raw);
-                    classified.line.plain = anon.anonymize(&classified.line.plain);
-                }
+            if self.anonymize
+                && let Some(anon) = self.anonymizer.as_mut()
+            {
+                classified.line.raw = anon.anonymize(&classified.line.raw);
+                classified.line.plain = anon.anonymize(&classified.line.plain);
             }
 
             let matched = {

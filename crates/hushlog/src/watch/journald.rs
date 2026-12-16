@@ -113,12 +113,12 @@ impl JournaldSource {
             // could not be read; journalctl has already said why on the stderr
             // it inherited, and we repeat the status so it is not mistaken for
             // a clean end.
-            if let Ok(mut child) = child.lock() {
-                if let Ok(status) = child.wait() {
-                    let interrupted = stop.load(std::sync::atomic::Ordering::Relaxed);
-                    if !status.success() && !interrupted {
-                        eprintln!("hushlog: journalctl exited with {status}");
-                    }
+            if let Ok(mut child) = child.lock()
+                && let Ok(status) = child.wait()
+            {
+                let interrupted = stop.load(std::sync::atomic::Ordering::Relaxed);
+                if !status.success() && !interrupted {
+                    eprintln!("hushlog: journalctl exited with {status}");
                 }
             }
         });

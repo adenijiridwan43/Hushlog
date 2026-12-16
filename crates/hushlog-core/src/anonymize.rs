@@ -115,11 +115,11 @@ fn match_token(b: &[u8], i: usize, floor: usize) -> Option<(usize, usize, String
 
     // An IPv6 address: colon-separated hex groups. Checked before the
     // numeric forms because it can start with a digit too.
-    if c.is_ascii_hexdigit() {
-        if let Some(end) = match_ipv6(b, i) {
-            let value = std::str::from_utf8(&b[i..end]).ok()?;
-            return Some((i, end, fake_ipv6(value)));
-        }
+    if c.is_ascii_hexdigit()
+        && let Some(end) = match_ipv6(b, i)
+    {
+        let value = std::str::from_utf8(&b[i..end]).ok()?;
+        return Some((i, end, fake_ipv6(value)));
     }
 
     if c.is_ascii_digit() {
