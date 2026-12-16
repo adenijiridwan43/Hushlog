@@ -42,7 +42,7 @@ fn pty_mode_runs_the_child_and_propagates_its_exit_code() {
             .expect("hushlog runs");
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(
-             (stdout.contains(" line ->") || stdout.contains(" lines ->")),
+            (stdout.contains(" line ->") || stdout.contains(" lines ->")),
             "a pty run still gets its accounting:\n{stdout}"
         );
         return;
@@ -78,7 +78,7 @@ fn pty_mode_still_filters_and_reports() {
     let stdout = String::from_utf8_lossy(&out.stdout);
 
     assert!(
-         (stdout.contains(" line ->") || stdout.contains(" lines ->")),
+        (stdout.contains(" line ->") || stdout.contains(" lines ->")),
         "a pty run still gets its accounting:\n{stdout}"
     );
 }
