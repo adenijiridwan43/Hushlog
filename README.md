@@ -27,14 +27,14 @@ It highlights what failed, folds repeated lines into counted notices, and tells 
 
 ## What it looks like
 
-This is a real capture from a Node backend under a rate-limit storm: ANSI-coloured access logs, a genuine Postgres `FATAL 08P01`, and roughly four hundred repetitions of six request shapes.
+This is a real capture from a Node backend under a rate-limit storm: ANSI-colored access logs, a genuine Postgres `FATAL 08P01`, and roughly four hundred repetitions of six request shapes.
 
 ```sh
 hushlog < real-relanflow-ratelimit-storm.log
 ```
 
 ```
-hushlog: 441 lines -> 41 shown | 1 errors | 2 groups (400 lines folded)
+hushlog: 441 lines -> 41 shown | 1 error | 2 groups (400 lines folded)
 ```
 
 441 lines become 43: 41 readable lines and two fold notices. The database failure is still there, the repeats are counted instead of printed, and every one of the 400 hidden lines is recoverable from the tee file.
@@ -101,7 +101,7 @@ hushlog --format github -- cargo test
 
 By default, errors are **never** folded. If you really want them collapsed, you have to ask for it with `--collapse-errors`, and the summary will still account for every line.
 
-`--pty` is available for programs that need a real terminal for colours or progress bars. It is opt-in; normal pipes and wrapped commands do not use it.
+`--pty` is available for programs that need a real terminal for colors or progress bars. It is opt-in; normal pipes and wrapped commands do not use it.
 
 ---
 
@@ -215,7 +215,7 @@ Input can also be gzip or bzip2 compressed, and hushlog detects the log format f
 
 `--anonymize` replaces IP addresses, UUIDs, MAC addresses, email addresses, URLs, credit-card numbers and hex dumps in the **displayed output** with consistent fake values. The same real value always maps to the same fake, so you can follow a thread through the log without exposing the original data.
 
-The `--tee` file is written before redaction and is never anonymised. If you need a safe output for sharing and a complete copy for yourself, use both flags together.
+The `--tee` file is written before redaction and is never anonymized. If you need a safe output for sharing and a complete copy for yourself, use both flags together.
 
 ---
 
@@ -266,7 +266,7 @@ Nothing is lost: the end-of-run summary reports the exact number of suppressed
 lines, a `budget_summary` record (JSON) or line (all other formats) reports the
 cap, estimate and suppressed token count, and `--tee` holds every input byte.
 Add `--tee` whenever you use a budget and you want the suppressed lines back.
-The machine-readable shape is documented in [docs/JSON-CONTRACT.md](docs/JSON-CONTRACT.md).
+The machine-readable shape is documented in [docs/json-contract.md](docs/json-contract.md).
 
 ### Noticing that a live stream changed
 
@@ -284,7 +284,7 @@ An anomaly is **additive**. It is a new signal, never a replacement for a line:
 every line that produced it is still emitted, and the end-of-run summary and
 `--tee` are unchanged. With `--format json` it is a record of type `anomaly`
 with a `schema_version` and `sequence` like every other record (see
-[docs/JSON-CONTRACT.md](docs/JSON-CONTRACT.md)); in the human formats it is a
+[docs/json-contract.md](docs/json-contract.md)); in the human formats it is a
 single `[hushlog] anomaly: ...` line.
 
 ```sh
@@ -311,7 +311,7 @@ only fail to receive its copy; it can never hide a line, and the loss is counted
 - `--webhook <URL>` receives one JSON POST per anomaly, the same shape the
   `anomaly` JSON record carries.
 
-The text sent is the plain (colour-stripped) line, because a backend stores
+The text sent is the plain (color-stripped) line, because a backend stores
 text, not terminal escapes; `--tee` remains the byte-exact copy. Like `json`
 and `csv`, forwarding is a record stream: a folded group appears once per fold
 event, each with its running `fold_count`, and the end-of-run summary carries
@@ -339,13 +339,13 @@ hushlog --watch app.log --anomaly \
 
 Five small stages, one line at a time:
 
-1. **Ingest** turns bytes into lines, handles carriage-return progress frames and ANSI colour, and flushes a final partial line.
-2. **Normalize** strips colour for matching, masks volatile tokens and fingerprints the line.
+1. **Ingest** turns bytes into lines, handles carriage-return progress frames and ANSI color, and flushes a final partial line.
+2. **Normalize** strips color for matching, masks volatile tokens and fingerprints the line.
 3. **Classify** decides the level and which rule fired.
 4. **Group** detects multi-line blocks and folds repeated shapes into counted groups, with a bounded LRU.
 5. **Render** writes the result for a terminal, a CI system, or a machine, plus the summary.
 
-The core is pure Rust with no I/O, clock or environment reads, and all pipeline stages talk through a small set of contracts. That is why it is easy to test, and why the same logic can be reused outside the CLI. See [AGENTS.md](https://github.com/adenijiridwan43/Hushlog/blob/main/AGENTS.md) for the contracts and the design rules.
+The core is pure Rust with no I/O, clock or environment reads, and all pipeline stages talk through a small set of contracts. That is why it is easy to test, and why the same logic can be reused outside the CLI. The core contracts live in `hushlog-core` and the workspace tests enforce the lossless guarantees.
 
 ---
 
@@ -374,7 +374,7 @@ hushlog --query 'level == error && plain =~ "retry"' --format json -- cargo buil
 hushlog --query 'level == warning' --format csv -- cargo build
 ```
 
-`--query` implies JSON output unless you ask for CSV. Every record carries a `type`, so a consumer can tell an emitted line, a folded group, a block or the final summary apart without guessing. The grammar and measured examples are in [docs/AGENT-INTERFACE.md](https://github.com/adenijiridwan43/Hushlog/blob/main/docs/AGENT-INTERFACE.md).
+`--query` implies JSON output unless you ask for CSV. Every record carries a `type`, so a consumer can tell an emitted line, a folded group, a block or the final summary apart without guessing. The field reference is in [docs/json-contract.md](docs/json-contract.md).
 
 ## Model Context Protocol server
 
@@ -408,12 +408,12 @@ through the same pipeline as the CLI, and nothing leaves the machine.
 
 ## Contributing
 
-Start with [AGENTS.md](https://github.com/adenijiridwan43/Hushlog/blob/main/AGENTS.md). It is the contract: lossless by default, bounded memory, a pure core, and a gate that must stay green (`fmt`, `clippy -D warnings`, rustdoc, tests and the release dry run).
+The project contract is: lossless by default, bounded memory, a pure core, and a gate that must stay green (`fmt`, `clippy -D warnings`, rustdoc, tests and the release dry run).
 
-The real logs under `tests/fixtures/` are the specification. Synthetic logs are useful for bootstrapping, but every real capture so far has found a bug that synthetic ones missed. [docs/CAPTURING-LOGS.md](https://github.com/adenijiridwan43/Hushlog/blob/main/docs/CAPTURING-LOGS.md) explains how to capture one safely, including scanning it for secrets first.
+The real logs under `tests/fixtures/` are the specification. Synthetic logs are useful for bootstrapping, but every real capture so far has found a bug that synthetic ones missed. [docs/capturing-logs.md](https://github.com/adenijiridwan43/Hushlog/blob/main/docs/capturing-logs.md) explains how to capture one safely, including scanning it for secrets first.
 
 ---
 
-## Licence
+## License
 
 Apache-2.0.

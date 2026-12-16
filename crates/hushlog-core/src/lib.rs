@@ -374,16 +374,24 @@ pub struct Summary {
     pub forward: Option<ForwardStats>,
 }
 
+fn plural(n: u64, one: &'static str, many: &'static str) -> &'static str {
+    if n == 1 { one } else { many }
+}
+
 impl std::fmt::Display for Summary {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "hushlog: {} lines -> {} shown | {} errors | {} groups ({} lines folded)",
+            "hushlog: {} {} -> {} shown | {} {} | {} {} ({} {} folded)",
             thousands(self.lines_in),
+            plural(self.lines_in, "line", "lines"),
             thousands(self.lines_out),
             thousands(self.errors),
+            plural(self.errors, "error", "errors"),
             thousands(self.groups),
+            plural(self.groups, "group", "groups"),
             thousands(self.lines_folded),
+            plural(self.lines_folded, "line", "lines"),
         )?;
         if self.lines_suppressed > 0 {
             write!(
