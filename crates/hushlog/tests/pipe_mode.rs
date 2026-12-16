@@ -116,14 +116,14 @@ fn the_summary_accounts_for_every_line_that_came_in() {
     );
 }
 
-/// The counts out of a summary line like `hushlog: 19 lines -> 8 shown | 3 errors | 3 groups (11 lines folded)`.
+/// The counts out of a summary line like `hushlog: 19 line(s) -> 8 shown | 3 errors | 3 groups (11 lines folded)`.
 ///
 /// Positional, because `Summary`'s own `Display` is the contract here and a
 /// second parser of the same sentence would be a second thing to keep in step.
 fn parse_summary(text: &str) -> Counts {
     let line = text
         .lines()
-        .find(|l| l.starts_with("hushlog: ") && l.contains("lines ->"))
+        .find(|l| l.starts_with("hushlog: ") && (l.contains(" line ->") || l.contains(" lines ->")))
         .unwrap_or_else(|| panic!("no run summary in:\n{text}"));
     let words: Vec<&str> = line.split_whitespace().collect();
     let number = |at: usize| -> u64 {
