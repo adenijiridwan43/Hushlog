@@ -131,30 +131,30 @@ impl Decompressor {
     /// than failing a run on a log that was cut off mid-write.
     pub fn finish(&mut self) -> io::Result<Vec<u8>> {
         self.out.clear();
-        if let Some(fmt) = self.format {
-            if !self.pending.is_empty() {
+        if let Some(fmt) = self.format
+            && !self.pending.is_empty()
+        {
+            let decoded = {
+                let mut cursor = io::Cursor::new(&self.pending);
                 let decoded = {
-                    let mut cursor = io::Cursor::new(&self.pending);
-                    let decoded = {
-                        let mut decoder: Box<dyn Read> = match fmt {
-                            Format::Gzip => Box::new(flate2::read::GzDecoder::new(&mut cursor)),
-                            Format::Bzip2 => Box::new(bzip2::read::BzDecoder::new(&mut cursor)),
-                        };
-                        let mut out = Vec::new();
-                        match io::copy(&mut decoder, &mut out) {
-                            Ok(_) => out,
-                            // Truncated stream: keep what decoded, drop the rest.
-                            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => out,
-                            Err(e) => return Err(e),
-                        }
-                    }; // decoder dropped here
-                    decoded
-                }; // cursor dropped here, ending the borrow of `self.pending`
-                // A well-formed stream consumed everything; a truncated one
-                // leaves unreadable bytes we drop rather than fail the run.
-                self.pending.clear();
-                self.out.extend_from_slice(&decoded);
-            }
+                    let mut decoder: Box<dyn Read> = match fmt {
+                        Format::Gzip => Box::new(flate2::read::GzDecoder::new(&mut cursor)),
+                        Format::Bzip2 => Box::new(bzip2::read::BzDecoder::new(&mut cursor)),
+                    };
+                    let mut out = Vec::new();
+                    match io::copy(&mut decoder, &mut out) {
+                        Ok(_) => out,
+                        // Truncated stream: keep what decoded, drop the rest.
+                        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => out,
+                        Err(e) => return Err(e),
+                    }
+                }; // decoder dropped here
+                decoded
+            }; // cursor dropped here, ending the borrow of `self.pending`
+            // A well-formed stream consumed everything; a truncated one
+            // leaves unreadable bytes we drop rather than fail the run.
+            self.pending.clear();
+            self.out.extend_from_slice(&decoded);
         }
         Ok(std::mem::take(&mut self.out))
     }

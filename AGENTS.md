@@ -164,7 +164,7 @@ and ask — do not do it.
 
 ```toml
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 ```
 
 - snake_case functions/variables, PascalCase types/traits, SCREAMING_SNAKE_CASE constants

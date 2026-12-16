@@ -8,24 +8,27 @@ all-features = true
 version = 2
 yanked = "deny"
 
-# No ignored advisories.
+# No ignored advisories. Two used to be explained here, and both are gone:
 #
-# `serial` (RUSTSEC-2017-0008, unmaintained, transitive via portable-pty for the
-# opt-in --pty mode) used to be the one entry here. It is gone from the tree now:
-# portable-pty 0.9.0 replaced `serial` with the maintained `serial2`, and that
-# upgrade is taken with a single change -- PSUEDOCONSOLE_INHERIT_CURSOR removed
-# from the Windows CreatePseudoConsole flags, because it hangs a headless `--pty`
-# run. The patch lives in vendor/portable-pty (see its PATCH-README.md); the
-# regression it guards is windows_pty_smoke_exits_within_the_deadline in
-# crates/hushlog/tests/pty_mode.rs. The same upgrade moves `nix` 0.25 to 0.28,
-# whose empty `default` feature list also removes the old vendored `nix` patch
-# and `pin-utils` (RUSTSEC-2026-0441).
+# - `serial` (RUSTSEC-2017-0008, unmaintained, transitive via portable-pty for
+#   the opt-in --pty mode). portable-pty 0.9.0 replaced it with the maintained
+#   `serial2`, and that upgrade is taken with a single change --
+#   PSUEDOCONSOLE_INHERIT_CURSOR removed from the Windows CreatePseudoConsole
+#   flags, because it hangs a headless `--pty` run. The patch lives in
+#   vendor/portable-pty (see its PATCH-README.md); the regression it guards is
+#   windows_pty_smoke_exits_within_the_deadline in
+#   crates/hushlog/tests/pty_mode.rs. The same upgrade moves `nix` 0.25 to 0.28,
+#   whose empty `default` feature list also removes the old vendored `nix` patch
+#   and `pin-utils` (RUSTSEC-2026-0441).
 #
-# `paste` (RUSTSEC-2024-0436, unmaintained) is still reported: ratatui 0.29
-# depends on it, and the ratatui release that drops it (0.30) requires Rust
-# 1.88, above this workspace's MSRV of 1.85. That is a separate decision --
-# revisit when the MSRV moves, or when a 0.29.x without `paste` appears. Do not
-# silence it here without recording the reason, as with any ignore entry.
+# - `paste` (RUSTSEC-2024-0436, unmaintained, transitive via ratatui for the
+#   interactive viewer). ratatui 0.30 dropped it, and that upgrade also moves
+#   `lru` off 0.12.5, which carried two unsound advisories (RUSTSEC-2026-0002,
+#   RUSTSEC-2026-0253). ratatui 0.30 needs Rust 1.88, which is why the workspace
+#   MSRV moved from 1.85 to 1.88.
+#
+# Anything reported here now is a real finding. Do not silence it without
+# recording the reason, as with any ignore entry.
 ignore = []
 
 [licenses]

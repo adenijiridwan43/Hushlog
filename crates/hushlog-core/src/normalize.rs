@@ -203,10 +203,10 @@ fn match_token(b: &[u8], i: usize, floor: usize) -> Option<Token> {
         while start > floor && is_word_join(b[start - 1]) {
             start -= 1;
         }
-        if start < i {
-            if let Some(token) = match_at(b, start, floor) {
-                return Some(token);
-            }
+        if start < i
+            && let Some(token) = match_at(b, start, floor)
+        {
+            return Some(token);
         }
     }
     match_at(b, i, floor)
@@ -260,33 +260,33 @@ fn match_digit_token(b: &[u8], i: usize) -> Option<Token> {
     match b.get(num_end) {
         // `2026-10-12`, `8-4-4-4-12`, `123-abc`.
         Some(b'-') => {
-            if len == 4 {
-                if let Some(date_end) = match_date(b, num_end) {
-                    return Some(Token::new(i, match_time_after(b, date_end), PH_TIMESTAMP));
-                }
+            if len == 4
+                && let Some(date_end) = match_date(b, num_end)
+            {
+                return Some(Token::new(i, match_time_after(b, date_end), PH_TIMESTAMP));
             }
-            if len == 8 {
-                if let Some(end) = match_uuid(b, i) {
-                    return Some(Token::new(i, end, PH_UUID));
-                }
+            if len == 8
+                && let Some(end) = match_uuid(b, i)
+            {
+                return Some(Token::new(i, end, PH_UUID));
             }
             match_slug(b, i).map(|end| Token::new(i, end, PH_ID))
         }
         // `10.0.0.1`, or a decimal.
         Some(b'.') => {
-            if len <= 3 {
-                if let Some(end) = match_ipv4(b, i) {
-                    return Some(Token::new(i, end, PH_IP));
-                }
+            if len <= 3
+                && let Some(end) = match_ipv4(b, i)
+            {
+                return Some(Token::new(i, end, PH_IP));
             }
             None
         }
         // `09:14:02Z`.
         Some(b':') => {
-            if len <= 2 {
-                if let Some(end) = match_time(b, num_end) {
-                    return Some(Token::new(i, match_zone(b, end), PH_TIMESTAMP));
-                }
+            if len <= 2
+                && let Some(end) = match_time(b, num_end)
+            {
+                return Some(Token::new(i, match_zone(b, end), PH_TIMESTAMP));
             }
             None
         }
@@ -315,10 +315,11 @@ fn match_digit_token(b: &[u8], i: usize) -> Option<Token> {
 /// ordinary words out of the segment analysis entirely, and an ordinary word
 /// is most of what a log contains.
 fn match_alpha_token(b: &[u8], i: usize, floor: usize, hex_end: usize) -> Option<Token> {
-    if hex_end - i == 8 && b.get(hex_end) == Some(&b'-') {
-        if let Some(end) = match_uuid(b, i) {
-            return Some(Token::new(i, end, PH_UUID));
-        }
+    if hex_end - i == 8
+        && b.get(hex_end) == Some(&b'-')
+        && let Some(end) = match_uuid(b, i)
+    {
+        return Some(Token::new(i, end, PH_UUID));
     }
 
     // One scan of the word serves both readings below.
@@ -328,10 +329,8 @@ fn match_alpha_token(b: &[u8], i: usize, floor: usize, hex_end: usize) -> Option
     // a separator that itself is followed by more word characters.
     let joined = matches!(b.get(alnum_end), Some(b'-' | b'_'))
         && b.get(alnum_end + 1).is_some_and(u8::is_ascii_alphanumeric);
-    if joined {
-        if let Some(end) = match_slug(b, i) {
-            return Some(Token::new(i, end, PH_ID));
-        }
+    if joined && let Some(end) = match_slug(b, i) {
+        return Some(Token::new(i, end, PH_ID));
     }
 
     // A hash is a long hex run that is also the whole of the word.

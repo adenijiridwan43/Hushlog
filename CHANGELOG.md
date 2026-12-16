@@ -67,6 +67,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hangs a headless `--pty` run. The same upgrade moves `nix` to 0.28 and drops
   both the vendored `nix` patch and `pin-utils` (RUSTSEC-2026-0441). Behaviour
   is unchanged on every platform.
+- The interactive viewer is built on `ratatui` 0.30, which drops the
+  unmaintained `paste` crate (RUSTSEC-2024-0436) and moves `lru` past the two
+  unsound 0.12 advisories (RUSTSEC-2026-0002, RUSTSEC-2026-0253). The upgrade
+  raises the workspace MSRV from 1.85 to 1.88; the viewer's behaviour is
+  unchanged, and its rendering tests pass against the new backend.
 
 ### Fixed
 

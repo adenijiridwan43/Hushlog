@@ -63,10 +63,10 @@ pub(crate) fn run(config: &Config) -> Result<i32> {
     // Restore the terminal before anything is printed over it.
     drop(terminal);
 
-    if config.summary {
-        if let Some(summary) = viewer.summary() {
-            eprintln!("hushlog: {summary}");
-        }
+    if config.summary
+        && let Some(summary) = viewer.summary()
+    {
+        eprintln!("hushlog: {summary}");
     }
     outcome?;
     Ok(0)

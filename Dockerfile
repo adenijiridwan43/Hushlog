@@ -12,7 +12,7 @@
 # The image is intended for CI containers: mount or pipe a log into it and it
 # writes the filtered result to stdout, exactly like the binary does.
 
-FROM rust:1.85-alpine AS builder
+FROM rust:1.88-alpine AS builder
 # Static linking needs musl-dev; the workspace itself needs nothing else.
 RUN apk add --no-cache musl-dev
 WORKDIR /src
